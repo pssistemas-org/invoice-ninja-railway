@@ -42,42 +42,186 @@
     });
   }
 
-  function fetchAll(entity, extra, label) {
-    var out = [];
-    function page(n) {
-      $('progress').textContent = 'Carregando ' + label + '… ' + (out.length ? out.length + ' registros' : '');
-      var url = '/api/v1/' + entity + '?per_page=500&page=' + n + '&status=active,archived' + (extra || '');
-      return api(url).then(function (j) {
-        out = out.concat(j.data || []);
-        var pg = j.meta && j.meta.pagination;
-        if (pg && pg.current_page < pg.total_pages) return page(n + 1);
-        return out;
-      });
+  // ---------- Carregamento rápido: cache local (IndexedDB) + sincronização incremental ----------
+  var ENTITIES = ['clients', 'invoices', 'payments'];
+  var PER_PAGE = 500, CONCURRENCY = 6;
+
+  function slim(entity, r) {
+    if (entity === 'clients') {
+      return { id: r.id, name: r.name, display_name: r.display_name, is_deleted: r.is_deleted };
     }
-    return page(1);
+    if (entity === 'invoices') {
+      return { id: r.id, client_id: r.client_id, number: r.number, date: r.date, due_date: r.due_date,
+        amount: r.amount, balance: r.balance, status_id: r.status_id, is_deleted: r.is_deleted };
+    }
+    return { id: r.id, number: r.number, client_id: r.client_id, date: r.date, amount: r.amount,
+      refunded: r.refunded, status_id: r.status_id, type_id: r.type_id, is_deleted: r.is_deleted,
+      paymentables: (r.paymentables || []).filter(function (pa) { return pa.invoice_id; })
+        .map(function (pa) { return { invoice_id: pa.invoice_id, amount: pa.amount, refunded: pa.refunded }; }) };
   }
 
-  function load() {
-    if (!token()) { needLogin(); return; }
-    showState('<p class="progress" id="progress">Carregando dados…</p>');
-    var res = {};
-    fetchAll('clients', '', 'clientes')
-      .then(function (c) { res.clients = c; return fetchAll('invoices', '', 'faturas'); })
-      .then(function (i) { res.invoices = i; return fetchAll('payments', '&include=paymentables', 'pagamentos'); })
-      .then(function (p) {
-        res.payments = p;
-        DATA = res;
-        fillClients();
-        $('state').classList.add('hidden');
-        $('app').classList.remove('hidden');
-        $('updated').textContent = 'Dados de ' + new Date().toLocaleString('pt-BR');
-        render();
-      })
-      .catch(function (e) {
-        if (e.auth) { needLogin(); return; }
-        showState('<h2>Não foi possível carregar os dados</h2><p>' + esc(e.message) +
-          '</p><p><button class="primary" onclick="location.reload()">Tentar de novo</button></p>');
+  // IndexedDB mínimo (um registro por empresa)
+  function idb() {
+    return new Promise(function (res, rej) {
+      var rq = indexedDB.open('recebimentos', 1);
+      rq.onupgradeneeded = function () { rq.result.createObjectStore('cache'); };
+      rq.onsuccess = function () { res(rq.result); };
+      rq.onerror = function () { rej(rq.error); };
+    });
+  }
+  function cacheGet(key) {
+    return idb().then(function (db) {
+      return new Promise(function (res) {
+        var r = db.transaction('cache').objectStore('cache').get(key);
+        r.onsuccess = function () { res(r.result || null); };
+        r.onerror = function () { res(null); };
       });
+    }).catch(function () { return null; });
+  }
+  function cachePut(key, val) {
+    return idb().then(function (db) {
+      return new Promise(function (res) {
+        var tx = db.transaction('cache', 'readwrite');
+        tx.objectStore('cache').put(val, key);
+        tx.oncomplete = res; tx.onerror = res;
+      });
+    }).catch(function () {});
+  }
+  function cacheKey() {
+    var t = token() || '';
+    if (!window.crypto || !crypto.subtle) return Promise.resolve('k' + t.length + t.slice(-6));
+    return crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)).then(function (b) {
+      return 'c-' + Array.from(new Uint8Array(b)).slice(0, 12).map(function (x) { return x.toString(16).padStart(2, '0'); }).join('');
+    });
+  }
+
+  // Busca todas as páginas de uma entidade: 1ª página revela o total, o resto vai em paralelo.
+  function fetchEntity(entity, query, onProgress) {
+    var base = '/api/v1/' + entity + '?per_page=' + PER_PAGE + query + (entity === 'payments' ? '&include=paymentables' : '');
+    var maxUpd = 0;
+    function take(j, out) {
+      (j.data || []).forEach(function (r) {
+        if (r.updated_at > maxUpd) maxUpd = r.updated_at;
+        out.push(slim(entity, r));
+      });
+    }
+    return api(base + '&page=1').then(function (j) {
+      var out = [];
+      take(j, out);
+      onProgress(entity, out.length);
+      var pg = j.meta && j.meta.pagination;
+      var total = pg ? pg.total_pages : 1;
+      var pages = [];
+      for (var p = 2; p <= total; p++) pages.push(p);
+      var results = [];
+      function worker() {
+        var p = pages.shift();
+        if (!p) return Promise.resolve();
+        return api(base + '&page=' + p).then(function (jj) {
+          results[p] = jj; var tmp = []; take(jj, tmp); results[p] = tmp;
+          onProgress(entity, null, tmp.length);
+          return worker();
+        });
+      }
+      var ws = [];
+      for (var w = 0; w < CONCURRENCY; w++) ws.push(worker());
+      return Promise.all(ws).then(function () {
+        for (var p2 = 2; p2 <= total; p2++) out = out.concat(results[p2] || []);
+        return { rows: out, maxUpd: maxUpd };
+      });
+    });
+  }
+
+  var counts = {};
+  function progress(entity, set, add) {
+    counts[entity] = set !== null && set !== undefined ? set : (counts[entity] || 0) + add;
+    var el = $('progress');
+    if (el) el.textContent = 'Carregando… ' + (counts.invoices || 0) + ' faturas, ' +
+      (counts.payments || 0) + ' pagamentos, ' + (counts.clients || 0) + ' clientes';
+  }
+
+  function fullLoad() {
+    counts = {};
+    return Promise.all(ENTITIES.map(function (e) {
+      return fetchEntity(e, '&status=active,archived', progress);
+    })).then(function (rs) {
+      var d = { syncedAt: 0 };
+      ENTITIES.forEach(function (e, i) { d[e] = rs[i].rows; d.syncedAt = Math.max(d.syncedAt, rs[i].maxUpd); });
+      return d;
+    });
+  }
+
+  // Só o que mudou desde a última sincronização (inclui excluídos, para removê-los).
+  function deltaSync(d) {
+    var since = Math.max(0, (d.syncedAt || 0) - 120);
+    return Promise.all(ENTITIES.map(function (e) {
+      return fetchEntity(e, '&status=active,archived,deleted&updated_at=' + since, function () {});
+    })).then(function (rs) {
+      var changed = 0;
+      ENTITIES.forEach(function (e, i) {
+        var upd = rs[i].rows;
+        if (!upd.length) return;
+        changed += upd.length;
+        var idx = {};
+        d[e].forEach(function (r, k) { idx[r.id] = k; });
+        upd.forEach(function (r) {
+          if (idx[r.id] !== undefined) d[e][idx[r.id]] = r;
+          else { idx[r.id] = d[e].length; d[e].push(r); }
+        });
+        d[e] = d[e].filter(function (r) { return !r.is_deleted; });
+        d.syncedAt = Math.max(d.syncedAt, rs[i].maxUpd);
+      });
+      return changed;
+    });
+  }
+
+  var syncing = false;
+  function setUpdated(text) { $('updated').textContent = text; }
+
+  function showData() {
+    fillClients();
+    fillPrefixes();
+    $('state').classList.add('hidden');
+    $('app').classList.remove('hidden');
+    render();
+  }
+
+  function handleErr(e) {
+    syncing = false;
+    if (e && e.auth) { needLogin(); return; }
+    if (DATA) { setUpdated('Falha ao atualizar: ' + (e && e.message)); return; }
+    showState('<h2>Não foi possível carregar os dados</h2><p>' + esc(e && e.message) +
+      '</p><p><button class="primary" onclick="location.reload()">Tentar de novo</button></p>');
+  }
+
+  function load(forceFull) {
+    if (!token()) { needLogin(); return; }
+    if (syncing) return;
+    syncing = true;
+    var key;
+    cacheKey().then(function (k) {
+      key = k;
+      return forceFull ? null : cacheGet(key);
+    }).then(function (cached) {
+      if (cached && cached.invoices) {
+        DATA = cached;
+        showData();
+        setUpdated('Sincronizando…');
+        return deltaSync(DATA).then(function (n) {
+          if (n) { fillClients(); fillPrefixes(); render(); }
+          return cachePut(key, DATA);
+        });
+      }
+      showState('<p class="progress" id="progress">Carregando dados…</p>');
+      return fullLoad().then(function (d) {
+        DATA = d;
+        showData();
+        return cachePut(key, DATA);
+      });
+    }).then(function () {
+      syncing = false;
+      setUpdated('Atualizado em ' + new Date().toLocaleString('pt-BR'));
+    }).catch(handleErr);
   }
 
   // ---------- Filtros ----------
@@ -117,6 +261,46 @@
     sel.value = cur;
   }
 
+  // ---------- Base da análise: prefixos de fatura (salvo no navegador) ----------
+  var PREFIX_KEY = 'recebimentos.prefixos';
+  var allPrefixes = [];
+  function savedPrefixes() {
+    try { var v = JSON.parse(localStorage.getItem(PREFIX_KEY)); return Array.isArray(v) ? v : null; } catch (e) { return null; }
+  }
+  function selectedPrefixes() {
+    var s = savedPrefixes();
+    if (!s) return allPrefixes.slice();
+    var sel = allPrefixes.filter(function (p) { return s.indexOf(p) >= 0; });
+    return sel.length ? sel : allPrefixes.slice();
+  }
+  function fillPrefixes() {
+    var cnt = {};
+    DATA.invoices.forEach(function (i) {
+      if (i.is_deleted || i.status_id === '1') return;
+      var p = Metrics.prefixOf(i.number); cnt[p] = (cnt[p] || 0) + 1;
+    });
+    allPrefixes = Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a]; });
+    var sel = selectedPrefixes();
+    var box = $('prefixos'); box.innerHTML = '';
+    allPrefixes.forEach(function (p) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'chip';
+      b.setAttribute('aria-pressed', sel.indexOf(p) >= 0 ? 'true' : 'false');
+      b.innerHTML = '<span class="ck" aria-hidden="true">✓</span><span></span><span class="cnt"></span>';
+      b.children[1].textContent = p === '(sem prefixo)' ? p : p + '-';
+      b.children[2].textContent = cnt[p].toLocaleString('pt-BR');
+      b.addEventListener('click', function () {
+        var cur = selectedPrefixes();
+        var i = cur.indexOf(p);
+        if (i >= 0) { if (cur.length === 1) return; cur.splice(i, 1); } else cur.push(p);
+        try { localStorage.setItem(PREFIX_KEY, JSON.stringify(cur)); } catch (e) {}
+        fillPrefixes();
+        render();
+      });
+      box.appendChild(b);
+    });
+  }
+
   // ---------- Formatação ----------
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -137,7 +321,9 @@
     if (!DATA) return;
     var start = $('start').value, end = $('end').value;
     if (!start || !end || start > end) return;
-    RESULT = Metrics.compute(DATA, { start: start, end: end, today: todayIso(), clientId: $('cliente').value });
+    var sel = selectedPrefixes();
+    RESULT = Metrics.compute(DATA, { start: start, end: end, today: todayIso(), clientId: $('cliente').value,
+      prefixes: sel.length === allPrefixes.length ? null : sel });
     renderKpis(RESULT.kpis);
     chartMes(RESULT.porMes);
     hbars($('chart-forma'), RESULT.porForma.map(function (r) { return { label: r.forma, value: r.valor }; }), 'var(--s1)');
@@ -421,7 +607,8 @@
     $(id).addEventListener('change', function () { $('preset').value = 'custom'; render(); });
   });
   $('cliente').addEventListener('change', render);
-  $('reload').addEventListener('click', load);
+  $('reload').addEventListener('click', function () { load(false); });
+  $('reload-full').addEventListener('click', function () { DATA = null; load(true); });
   document.querySelectorAll('[data-export]').forEach(function (b) {
     b.addEventListener('click', function () { exportCsv(b.getAttribute('data-export')); });
   });
@@ -436,5 +623,5 @@
   });
 
   applyPreset();
-  load();
+  load(false);
 })();

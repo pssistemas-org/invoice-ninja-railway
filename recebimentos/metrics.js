@@ -33,6 +33,12 @@
     return Math.floor(Date.UTC(+p[0], +p[1] - 1, +p[2]) / 86400000);
   }
 
+  /** Prefixo do número da fatura: "R-000123-AB" -> "R". Sem hífen -> "(sem prefixo)". */
+  function prefixOf(number) {
+    var m = /^\s*([^-\s]+)-/.exec(number || '');
+    return m ? m[1].toUpperCase() : '(sem prefixo)';
+  }
+
   function round2(n) { return Math.round(n * 100) / 100; }
 
   function isValidInvoice(inv) {
@@ -101,14 +107,38 @@
     var clientsById = {};
     (data.clients || []).forEach(function (c) { clientsById[c.id] = c; });
 
+    // Filtro global por prefixo do número da fatura (ex.: R-, F-)
+    var prefixes = opts.prefixes && opts.prefixes.length ? opts.prefixes : null;
+    var prefixSet = {};
+    if (prefixes) prefixes.forEach(function (p) { prefixSet[p] = true; });
+    function prefixOk(inv) { return !prefixes || prefixSet[prefixOf(inv.number)]; }
+
     var invoices = (data.invoices || []).filter(function (i) {
-      return isValidInvoice(i) && (!clientId || i.client_id === clientId);
+      return isValidInvoice(i) && prefixOk(i) && (!clientId || i.client_id === clientId);
     });
+    var allowedInv = null;
+    if (prefixes) {
+      allowedInv = {};
+      (data.invoices || []).forEach(function (i) { if (prefixOk(i)) allowedInv[i.id] = true; });
+    }
     var allPayments = (data.payments || []).filter(isValidPayment);
-    var payments = allPayments.filter(function (p) {
-      return !clientId || p.client_id === clientId;
-    });
     var paidOn = paidDates(allPayments);
+    // Valor do pagamento considerado: sem filtro, o líquido inteiro; com filtro de
+    // prefixo, só a parte aplicada às faturas dos prefixos escolhidos.
+    var payValue = {};
+    var payments = allPayments.filter(function (p) {
+      if (clientId && p.client_id !== clientId) return false;
+      var v;
+      if (!allowedInv) v = netPayment(p);
+      else {
+        v = 0;
+        (p.paymentables || []).forEach(function (pa) {
+          if (pa.invoice_id && allowedInv[pa.invoice_id]) v += (pa.amount || 0) - (pa.refunded || 0);
+        });
+      }
+      payValue[p.id] = v;
+      return Math.abs(v) > 0.004;
+    });
 
     // ---------- Recebimentos ----------
     var months = monthsBetween(start, end);
@@ -120,7 +150,7 @@
 
     payments.forEach(function (p) {
       if (!inRange(p.date, start, end)) return;
-      var v = netPayment(p);
+      var v = payValue[p.id];
       recebido += v; qtdPagamentos++;
       var mk = monthKey(p.date);
       if (byMonth[mk]) byMonth[mk].recebido += v;
@@ -235,7 +265,7 @@
       }
     });
     payments.forEach(function (p) {
-      if (inRange(p.date, start, end)) cli(p.client_id).recebido += netPayment(p);
+      if (inRange(p.date, start, end)) cli(p.client_id).recebido += payValue[p.id];
     });
 
     var lista = Object.keys(porCliente).map(function (k) { return porCliente[k]; })
@@ -301,7 +331,7 @@
     };
   }
 
-  var api = { compute: compute, dayNum: dayNum, monthsBetween: monthsBetween, PAYMENT_TYPES: PAYMENT_TYPES };
+  var api = { compute: compute, prefixOf: prefixOf, dayNum: dayNum, monthsBetween: monthsBetween, PAYMENT_TYPES: PAYMENT_TYPES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Metrics = api;
 })(this);

@@ -48,6 +48,19 @@
   button:hover { background: var(--hover); }
   button.primary { background: var(--accent); color: var(--surface); border-color: var(--accent); }
   button.small { min-height: 30px; padding: 4px 10px; font-size: 12px; }
+  .global { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; background: var(--surface);
+    border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px; margin-bottom: 16px; }
+  .global-lbl { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--text-2); }
+  .global-lbl b { color: var(--text); font-size: 13px; font-weight: 600; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { display: inline-flex; align-items: center; gap: 8px; border-radius: 999px; padding: 5px 12px; min-height: 32px; font-size: 13px; }
+  .chip .ck { width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid var(--text-2); display: inline-flex;
+    align-items: center; justify-content: center; font-size: 11px; line-height: 1; color: transparent; }
+  .chip[aria-pressed="true"] { border-color: var(--accent); }
+  .chip[aria-pressed="true"] .ck { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+  .chip .cnt { color: var(--text-2); font-size: 12px; }
+  button.link { border: none; background: none; color: var(--text-2); text-decoration: underline; padding: 7px 4px; }
+  button.link:hover { color: var(--text); background: none; }
   .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 12px; margin-bottom: 20px; }
   .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
   .kpi .lbl { font-size: 12px; color: var(--text-2); }
@@ -110,6 +123,11 @@
 </div>
 
 <main id="app" class="hidden">
+  <section class="global" aria-label="Base da análise">
+    <div class="global-lbl"><b>Base da análise</b><span>Considerar faturas com o prefixo (fica salvo neste navegador):</span></div>
+    <div class="chips" id="prefixos" role="group" aria-label="Prefixos de fatura"></div>
+  </section>
+
   <section class="filters" aria-label="Filtros">
     <label>Período
       <select id="preset">
@@ -128,7 +146,8 @@
     <label>Cliente
       <select id="cliente"><option value="">Todos os clientes</option></select>
     </label>
-    <button id="reload" title="Buscar os dados de novo no Invoice Ninja">Atualizar dados</button>
+    <button id="reload" title="Busca só o que mudou desde a última atualização">Atualizar dados</button>
+    <button id="reload-full" class="link" title="Apaga o cache local e baixa tudo de novo">Recarregar tudo</button>
   </section>
 
   <section class="kpis" id="kpis" aria-label="Indicadores"></section>
@@ -199,6 +218,7 @@
 
   <p class="note">
     <b>Como os números são calculados.</b>
+    Com a base da análise limitada a alguns prefixos, os recebimentos contam só a parte de cada pagamento aplicada a faturas desses prefixos.
     Faturas em rascunho, canceladas, revertidas ou excluídas ficam de fora. Faturas sem data de vencimento nunca contam como vencidas (mesma regra do Invoice Ninja).
     <b>Inadimplência do período</b>: das faturas que venceram dentro do período (até hoje), a parte que ainda está em aberto.
     <b>Inadimplência da carteira</b>: saldo vencido ÷ todo o saldo em aberto hoje.

@@ -348,41 +348,189 @@
   }
 
   // ---------- Render ----------
+  // ---------- Compensação (tolerância de liquidação) ----------
+  var COMP_KEY = 'recebimentos.compensacao';
+  function getComp() {
+    var d = { tol: 0, uteis: true };
+    try { var v = JSON.parse(localStorage.getItem(COMP_KEY)); if (v) { d.tol = Math.max(0, Math.min(15, parseInt(v.tol, 10) || 0)); d.uteis = v.uteis !== false; } } catch (e) {}
+    return d;
+  }
+  function saveComp() {
+    var v = { tol: Math.max(0, Math.min(15, parseInt($('tol').value, 10) || 0)), uteis: $('uteis').checked };
+    try { localStorage.setItem(COMP_KEY, JSON.stringify(v)); } catch (e) {}
+  }
+  function compLabel(c) {
+    if (!c.tol && !c.uteis) return 'sem tolerância';
+    return (c.uteis ? 'vencimento no próximo dia útil' : '') + (c.tol ? (c.uteis ? ' + ' : '') + c.tol + (c.tol === 1 ? ' dia' : ' dias') + (c.uteis ? (c.tol === 1 ? ' útil' : ' úteis') : '') + ' de compensação' : '');
+  }
+
+  // Período anterior equivalente (mês fechado -> mesmos meses antes; senão mesmo nº de dias antes)
+  function prevRange(start, end) {
+    var s0 = new Date(start + 'T00:00:00'), e0 = new Date(end + 'T00:00:00');
+    var lastOfMonth = new Date(e0.getFullYear(), e0.getMonth() + 1, 0).getDate() === e0.getDate();
+    if (s0.getDate() === 1 && lastOfMonth) {
+      var months = (e0.getFullYear() - s0.getFullYear()) * 12 + e0.getMonth() - s0.getMonth() + 1;
+      return [iso(new Date(s0.getFullYear(), s0.getMonth() - months, 1)), iso(new Date(s0.getFullYear(), s0.getMonth(), 0))];
+    }
+    var days = Math.round((e0 - s0) / 86400000) + 1;
+    return [iso(new Date(s0.getTime() - days * 86400000)), iso(new Date(s0.getTime() - 86400000))];
+  }
+
+  var PREV = null;
   function render() {
     if (!DATA) return;
     var start = $('start').value, end = $('end').value;
     if (!start || !end || start > end) return;
     var sel = selectedPrefixes();
     var regime = getRegime();
-    RESULT = Metrics.compute(DATA, { start: start, end: end, today: todayIso(), clientId: $('cliente').value,
-      prefixes: sel.length === allPrefixes.length ? null : sel, regime: regime });
+    var comp = getComp();
+    var base = { today: todayIso(), clientId: $('cliente').value,
+      prefixes: sel.length === allPrefixes.length ? null : sel, regime: regime, tolerancia: comp.tol, diasUteis: comp.uteis };
+    RESULT = Metrics.compute(DATA, Object.assign({ start: start, end: end }, base));
+    var pr = prevRange(start, end);
+    PREV = Metrics.compute(DATA, Object.assign({ start: pr[0], end: pr[1] }, base));
+    PREV.range = pr;
+    // Base de clientes: novos e perdidos em relação ao período anterior
+    var cur = {}, prev = {};
+    RESULT.clientesFaturadosIds.forEach(function (id) { cur[id] = true; });
+    PREV.clientesFaturadosIds.forEach(function (id) { prev[id] = true; });
+    RESULT.novos = RESULT.clientesFaturadosIds.filter(function (id) { return !prev[id]; }).map(function (id) {
+      return { client_id: id, cliente: RESULT.nomes[id] || '—', faturado: RESULT.faturadoPorCliente[id] };
+    }).sort(function (a, b) { return b.faturado - a.faturado; });
+    RESULT.perdidos = PREV.clientesFaturadosIds.filter(function (id) { return !cur[id]; }).map(function (id) {
+      return { client_id: id, cliente: PREV.nomes[id] || '—', faturadoAnterior: PREV.faturadoPorCliente[id] };
+    }).sort(function (a, b) { return b.faturadoAnterior - a.faturadoAnterior; });
+
     applyRegimeTexts(regime);
-    renderKpis(RESULT.kpis);
+    $('pont-desc').textContent = 'Faturas quitadas no período, por dias de atraso (' + compLabel(comp) + ').';
+    renderKpis(RESULT.kpis, PREV.kpis);
+    renderResumo(comp);
     chartMes(RESULT.porMes, regime);
     hbars($('chart-forma'), RESULT.porForma.map(function (r) { return { label: r.forma, value: r.valor }; }), 'var(--s1)');
     hbars($('chart-aging'), RESULT.aging.map(function (r, i) {
       return { label: r.faixa, value: r.valor, extra: r.qtd + (r.qtd === 1 ? ' fatura' : ' faturas'), color: 'var(--ord' + (i + 1) + ')' };
     }));
+    hbars($('chart-pont'), RESULT.distAtraso.map(function (r, i) {
+      return { label: r.faixa, value: r.qtd, extra: BRL.format(r.valor), color: i === 0 ? '#0aac23' : 'var(--ord' + i + ')', count: true };
+    }));
+    renderAbcResumo();
+    renderBase();
     renderTables();
   }
 
-  function renderKpis(k) {
+  function delta(cur, prev, kind, goodUp) {
+    if (prev === null || prev === undefined || cur === null || cur === undefined) return null;
+    var diff, txt;
+    if (kind === 'pct') {
+      if (!prev) return null;
+      diff = (cur - prev) / Math.abs(prev);
+      txt = PCT.format(Math.abs(diff));
+    } else if (kind === 'pp') {
+      diff = (cur - prev) * 100;
+      txt = NUM1.format(Math.abs(diff)) + ' p.p.';
+    } else {
+      diff = cur - prev;
+      txt = NUM1.format(Math.abs(diff)) + (Math.abs(diff) === 1 ? ' dia' : ' dias');
+    }
+    if (Math.abs(diff) < 0.0005) return { cls: 'flat', html: '<span aria-hidden="true">●</span> estável vs anterior' };
+    var up = diff > 0, good = up === goodUp;
+    return { cls: good ? 'good' : 'bad', html: '<span aria-hidden="true">' + (up ? '▲' : '▼') + '</span> ' + txt + ' vs anterior' +
+      '<span class="sr"> (' + (good ? 'melhora' : 'piora') + ')</span>' };
+  }
+
+  function renderKpis(k, p) {
     var tiles = [
       RESULT.regime === 'competencia'
-        ? ['Recebido (competência)', BRL.format(k.recebido), (k.faturado > 0 ? PCT.format(k.recebido / k.faturado) + ' do faturado no período' : 'das faturas emitidas no período')]
-        : ['Recebido no período (caixa)', BRL.format(k.recebido), k.qtdPagamentos + ' pagamentos · ticket médio ' + BRL.format(k.ticketMedio)],
-      ['Faturado no período', BRL.format(k.faturado), k.qtdFaturas + ' faturas emitidas'],
-      ['Em aberto hoje', BRL.format(k.emAberto), BRL.format(k.aVencer) + ' a vencer ou sem vencimento'],
-      ['Vencido hoje', BRL.format(k.vencido), k.clientesInadimplentes + ' cliente(s) inadimplente(s)', k.vencido > 0],
-      ['Inadimplência do período', PCT.format(k.taxaInadimplencia), BRL.format(k.vencPeriodoAberto) + ' de ' + BRL.format(k.vencPeriodoTotal) + ' vencidos', k.taxaInadimplencia > 0.05],
-      ['Inadimplência da carteira', PCT.format(k.taxaCarteira), 'vencido ÷ total em aberto', k.taxaCarteira > 0.2],
-      ['Atraso médio de pagamento', NUM1.format(k.atrasoMedio) + ' dias', k.pctEmDia === null ? 'sem faturas quitadas no período' : PCT.format(k.pctEmDia) + ' das faturas pagas em dia']
+        ? { l: 'Recebido (competência)', v: BRL.format(k.recebido), s: (k.faturado > 0 ? PCT.format(k.recebido / k.faturado) + ' do faturado no período' : 'das faturas emitidas no período'), d: delta(k.recebido, p.recebido, 'pct', true) }
+        : { l: 'Recebido no período (caixa)', v: BRL.format(k.recebido), s: k.qtdPagamentos + ' pagamentos · ticket médio ' + BRL.format(k.ticketMedio), d: delta(k.recebido, p.recebido, 'pct', true) },
+      { l: 'Faturado no período', v: BRL.format(k.faturado), s: k.qtdFaturas + ' faturas · ' + k.clientesFaturados + ' clientes', d: delta(k.faturado, p.faturado, 'pct', true) },
+      { l: 'Em aberto hoje', v: BRL.format(k.emAberto), s: BRL.format(k.aVencer) + ' a vencer ou sem vencimento' },
+      { l: 'Vencido hoje', v: BRL.format(k.vencido), s: k.clientesInadimplentes + ' cliente(s) inadimplente(s)', bad: k.vencido > 0 },
+      { l: 'Inadimplência do período', v: PCT.format(k.taxaInadimplencia), s: BRL.format(k.vencPeriodoAberto) + ' de ' + BRL.format(k.vencPeriodoTotal) + ' vencidos', bad: k.taxaInadimplencia > 0.05, d: delta(k.taxaInadimplencia, p.vencPeriodoTotal > 0 ? p.taxaInadimplencia : null, 'pp', false) },
+      { l: 'Inadimplência da carteira', v: PCT.format(k.taxaCarteira), s: 'vencido ÷ total em aberto', bad: k.taxaCarteira > 0.2 },
+      { l: 'Pontualidade', v: k.pctEmDia === null ? '—' : PCT.format(k.pctEmDia), s: k.pctEmDia === null ? 'sem faturas quitadas no período' : 'pagas em dia · atraso médio ' + NUM1.format(k.atrasoMedio) + ' dias', d: delta(k.pctEmDia, p.pctEmDia, 'pp', true) },
+      { l: 'Prazo médio de recebimento', v: k.pmr === null ? '—' : NUM1.format(k.pmr) + ' dias', s: 'da emissão da fatura ao pagamento', d: delta(k.pmr, p.pmr, 'days', false) }
     ];
     $('kpis').innerHTML = tiles.map(function (t) {
-      return '<div class="kpi"><div class="lbl">' + esc(t[0]) + '</div><div class="val' + (t[3] ? ' bad' : '') + '">' +
-        esc(t[1]) + '</div><div class="sub">' + esc(t[2]) + '</div></div>';
+      return '<div class="kpi"><div class="lbl">' + esc(t.l) + '</div><div class="val' + (t.bad ? ' bad' : '') + '">' +
+        esc(t.v) + '</div><div class="sub">' + esc(t.s) + '</div>' +
+        (t.d ? '<div class="delta ' + t.d.cls + '">' + t.d.html + '</div>' : '') + '</div>';
     }).join('');
+    $('prev-label').textContent = 'Comparação com ' + fmtDate(PREV.range[0]) + ' a ' + fmtDate(PREV.range[1]) + '.';
     fitValues();
+  }
+
+  // ---------- Resumo executivo (gerado a partir dos números) ----------
+  function renderResumo(comp) {
+    var k = RESULT.kpis, p = PREV.kpis, items = [];
+    function add(level, html) { items.push({ level: level, html: html }); }
+    var L = { ok: ['ok', '✓', 'Ok'], warn: ['mid', '!', 'Atenção'], bad: ['bad', '✕', 'Risco'], info: ['info', 'i', 'Info'] };
+
+    if (p.recebido > 0) {
+      var vr = (k.recebido - p.recebido) / p.recebido;
+      add(vr >= -0.05 ? 'ok' : (vr >= -0.2 ? 'warn' : 'bad'), 'Recebimentos ' + (vr >= 0 ? 'subiram ' : 'caíram ') + '<b>' + PCT.format(Math.abs(vr)) +
+        '</b> em relação ao período anterior (' + BRL.format(k.recebido) + ' contra ' + BRL.format(p.recebido) + ').');
+    }
+    if (k.vencPeriodoTotal > 0) {
+      var t = k.taxaInadimplencia;
+      add(t <= 0.03 ? 'ok' : (t <= 0.08 ? 'warn' : 'bad'), 'Inadimplência do período em <b>' + PCT.format(t) + '</b>' +
+        (p.vencPeriodoTotal > 0 ? ' (' + (t > p.taxaInadimplencia ? 'era ' : 'era ') + PCT.format(p.taxaInadimplencia) + ' no período anterior)' : '') +
+        (t <= 0.03 ? ' — patamar saudável.' : t <= 0.08 ? ' — acompanhar a cobrança.' : ' — acima do aceitável, priorizar cobrança.'));
+    }
+    if (k.pctEmDia !== null) {
+      var d = RESULT.distAtraso, tot = k.pagasPeriodo || 1, leve = d[1].qtd / tot, grave = (d[3].qtd + d[4].qtd) / tot;
+      add(k.pctEmDia >= 0.8 ? 'ok' : (grave < 0.1 ? 'warn' : 'bad'), '<b>' + PCT.format(k.pctEmDia) + '</b> das faturas quitadas foram pagas em dia (' + esc(compLabel(comp)) + ').' +
+        (leve > 0.25 ? ' ' + PCT.format(leve) + ' atrasam só 1–3 dias: provável efeito de compensação bancária ou data de baixa — teste aumentar a tolerância.' : '') +
+        (grave > 0 ? ' ' + PCT.format(grave) + ' atrasam mais de 10 dias.' : ''));
+    }
+    if (k.pmr !== null) {
+      add('info', 'Prazo médio de recebimento de <b>' + NUM1.format(k.pmr) + ' dias</b> entre a emissão e o pagamento' +
+        (p.pmr !== null ? ' (' + NUM1.format(p.pmr) + ' dias no período anterior)' : '') + '.');
+    }
+    if (k.clientesFaturados > 0) {
+      add(k.top1 > 0.2 || (k.clientesFaturados > 15 && k.top10 > 0.6) ? 'warn' : 'ok', 'Concentração: o maior cliente responde por <b>' + PCT.format(k.top1) + '</b> do faturado e os 10 maiores por <b>' +
+        PCT.format(k.top10) + '</b>. ' + RESULT.abcResumo[0].clientes + ' clientes (classe A) formam ' + PCT.format(RESULT.abcResumo[0].participacao) + ' da receita.' +
+        (k.top1 > 0.2 ? ' Dependência alta de um único cliente.' : ''));
+    }
+    var perdidoValor = RESULT.perdidos.reduce(function (s2, r) { return s2 + r.faturadoAnterior; }, 0);
+    var novoValor = RESULT.novos.reduce(function (s2, r) { return s2 + r.faturado; }, 0);
+    if (PREV.kpis.clientesFaturados > 0) {
+      add(RESULT.perdidos.length > RESULT.novos.length ? 'warn' : 'ok', '<b>' + k.clientesFaturados + '</b> clientes faturados no período: <b>' + RESULT.novos.length +
+        '</b> novos ou reativados (' + BRL.format(novoValor) + ') e <b>' + RESULT.perdidos.length + '</b> que faturaram no período anterior e não neste (' + BRL.format(perdidoValor) + ').');
+    }
+    var mais90 = RESULT.aging[3].valor;
+    if (k.vencido > 0) {
+      add(mais90 / k.vencido > 0.3 ? 'bad' : 'warn', BRL.format(k.vencido) + ' vencidos hoje em ' + k.clientesInadimplentes + ' clientes' +
+        (mais90 > 0 ? '; ' + BRL.format(mais90) + ' há mais de 90 dias (risco alto de perda — avaliar provisão ou negociação).' : '.'));
+    }
+    if (k.atrasadoresRecorrentes > 0) {
+      add('warn', '<b>' + k.atrasadoresRecorrentes + '</b> ' + (k.atrasadoresRecorrentes === 1 ? 'cliente atrasa' : 'clientes atrasam') + ' a maioria das faturas (3+ faturas, menos da metade em dia). Veja a lista em "Atrasadores recorrentes".');
+    }
+    $('resumo').innerHTML = items.length ? items.map(function (it) {
+      var l = L[it.level];
+      return '<li class="ins ' + l[0] + '"><span class="ins-ic" aria-hidden="true">' + l[1] + '</span><span class="sr">' + l[2] + ': </span><span>' + it.html + '</span></li>';
+    }).join('') : '<li class="empty">Sem dados suficientes no período.</li>';
+  }
+
+  function renderAbcResumo() {
+    $('abc-resumo').innerHTML = RESULT.abcResumo.map(function (r) {
+      return '<div class="mini"><div class="lbl">Classe ' + r.classe + '</div><div class="mv">' + r.clientes + ' clientes</div><div class="sub">' +
+        PCT.format(r.participacao) + ' do faturado · ' + BRL.format(r.valor) + '</div></div>';
+    }).join('');
+  }
+
+  function renderBase() {
+    var k = RESULT.kpis;
+    var perdidoValor = RESULT.perdidos.reduce(function (s2, r) { return s2 + r.faturadoAnterior; }, 0);
+    var novoValor = RESULT.novos.reduce(function (s2, r) { return s2 + r.faturado; }, 0);
+    $('base-resumo').innerHTML = [
+      ['Clientes faturados', String(k.clientesFaturados), 'anterior: ' + PREV.kpis.clientesFaturados],
+      ['Novos ou reativados', String(RESULT.novos.length), BRL.format(novoValor)],
+      ['Sem faturamento agora', String(RESULT.perdidos.length), BRL.format(perdidoValor) + ' no anterior'],
+      ['Faturamento médio por cliente', BRL.format(k.ticketCliente), 'anterior: ' + BRL.format(PREV.kpis.ticketCliente)]
+    ].map(function (t) {
+      return '<div class="mini"><div class="lbl">' + esc(t[0]) + '</div><div class="mv">' + esc(t[1]) + '</div><div class="sub">' + esc(t[2]) + '</div></div>';
+    }).join('');
   }
 
   // Garante que o número caiba no quadro: reduz a fonte até não transbordar.
@@ -481,7 +629,7 @@
       var sp = document.createElement('span'); sp.style.setProperty('--c', s.c); sp.textContent = s.label;
       $('legend-mes').appendChild(sp);
     });
-    var W = Math.max(box.clientWidth, 300), H = 280, ml = 64, mr = 8, mt = 10, mb = 28;
+    var W = Math.max(box.clientWidth || 300, 200), H = 280, ml = 64, mr = 8, mt = 10, mb = 28;
     var svg = el('svg', { width: W, height: H, viewBox: '0 0 ' + W + ' ' + H, role: 'img',
       'aria-label': 'Valores por mês' }, box);
     var max = niceMax(rows.reduce(function (m, r) {
@@ -515,6 +663,7 @@
       }
       var show = function (ev) {
         var rowsTip = S.map(function (s) { return { label: s.label, value: BRL.format(r[s.k] || 0), color: s.c }; });
+        rowsTip.push({ label: 'Clientes faturados', value: String(r.clientes || 0) });
         if (regime === 'competencia' && r.faturado > 0) rowsTip.push({ label: 'Recebido do faturado', value: PCT.format(r.recebido / r.faturado) });
         if (regime !== 'competencia' && r.previsto > 0) rowsTip.push({ label: 'Recebido ÷ previsto', value: PCT.format(r.recebido / r.previsto) });
         showTip(ev, fmtMes(r.mes) + (r.mes > curMonth ? ' (projeção)' : ''), rowsTip);
@@ -533,7 +682,7 @@
     if (!rows.length || rows.every(function (r) { return !r.value; })) {
       box.innerHTML = '<div class="empty">Nada no período.</div>'; return;
     }
-    var W = Math.max(box.clientWidth, 260), rowH = 34, H = rows.length * rowH + 4;
+    var W = Math.max(box.clientWidth || 260, 180), rowH = 34, H = rows.length * rowH + 4;
     var labelW = Math.min(150, W * 0.42), valW = 74;
     var svg = el('svg', { width: W, height: H, viewBox: '0 0 ' + W + ' ' + H, role: 'img' }, box);
     var max = rows.reduce(function (m, r) { return Math.max(m, r.value); }, 0) || 1;
@@ -548,11 +697,13 @@
       var w = pw * r.value / max;
       el('path', { d: hbarPath(labelW, y, Math.max(w, r.value > 0 ? 2 : 0), h), fill: r.color || color, 'class': 'bar' }, g);
       var vt = el('text', { x: labelW + w + 6, y: y + 13 }, g);
-      vt.textContent = compact(r.value);
+      vt.textContent = r.count ? String(r.value) : compact(r.value);
       vt.style.fill = 'var(--text)';
       g.addEventListener('pointermove', function (ev) {
-        var rr = [{ label: 'Valor', value: BRL.format(r.value), color: r.color || color }];
-        if (r.extra) rr.push({ label: 'Quantidade', value: r.extra });
+        var rr = r.count
+          ? [{ label: 'Faturas', value: String(r.value), color: r.color || color }, { label: 'Valor', value: r.extra }]
+          : [{ label: 'Valor', value: BRL.format(r.value), color: r.color || color }];
+        if (r.extra && !r.count) rr.push({ label: 'Quantidade', value: r.extra });
         showTip(ev, r.label, rr);
       });
       g.addEventListener('pointerleave', hideTip);
@@ -585,6 +736,12 @@
         ['forma', 'Forma', 'text'], ['valor', 'Valor', 'money']]
     }
   };
+  TABLES.abc = { el: 'tbl-abc', sort: ['faturado', -1], cols: [['posicao', '#', 'int'], ['cliente', 'Cliente', 'cliente'], ['classe', 'Classe', 'text'],
+    ['faturado', 'Faturado', 'money'], ['participacao', 'Participação', 'pct'], ['acumulado', 'Acumulado', 'pct'], ['pontualidade', 'Pagas em dia', 'pct'], ['vencido', 'Vencido', 'money']] };
+  TABLES.novos = { el: 'tbl-novos', sort: ['faturado', -1], cols: [['cliente', 'Cliente', 'cliente'], ['faturado', 'Faturado no período', 'money']] };
+  TABLES.perdidos = { el: 'tbl-perdidos', sort: ['faturadoAnterior', -1], cols: [['cliente', 'Cliente', 'cliente'], ['faturadoAnterior', 'Faturado no período anterior', 'money']] };
+  TABLES.recorrentes = { el: 'tbl-recorrentes', sort: ['pontualidade', 1], cols: [['cliente', 'Cliente', 'cliente'], ['faturasPagas', 'Faturas pagas', 'int'],
+    ['pontualidade', 'Pagas em dia', 'pct'], ['atrasoMedio', 'Atraso médio (dias)', 'dec'], ['vencido', 'Vencido hoje', 'money']] };
   TABLES.melhores.cols = [['cliente', 'Cliente', 'cliente'], ['score', 'Nota', 'score'], ['recebido', 'Recebido', 'money'],
     ['pontualidade', 'Pagas em dia', 'pct'], ['atrasoMedio', 'Atraso médio', 'dec']];
   TABLES.piores.cols = [['cliente', 'Cliente', 'cliente'], ['score', 'Nota', 'score'], ['vencido', 'Vencido', 'money'],
@@ -628,7 +785,7 @@
     }
     var box = $(cfg.el);
     if (!rows.length) {
-      box.innerHTML = '<div class="empty">' + (key === 'vencidas' ? 'Nenhuma fatura vencida. 🎉' : 'Sem dados no período.') + '</div>';
+      box.innerHTML = '<div class="empty">' + (key === 'vencidas' ? 'Nenhuma fatura vencida.' : key === 'recorrentes' ? 'Nenhum cliente com atraso recorrente.' : 'Sem dados no período.') + '</div>';
       return;
     }
     var h = '<table><thead><tr>' + cfg.cols.map(function (c) {
@@ -656,7 +813,8 @@
   var EXPORTS = {
     porMes: [['mes', 'Mês'], ['recebido', 'Recebido', 'n'], ['previsto', 'Previsto', 'n']],
     porForma: [['forma', 'Forma de pagamento'], ['valor', 'Valor', 'n']],
-    aging: [['faixa', 'Faixa de atraso'], ['qtd', 'Faturas'], ['valor', 'Valor', 'n']]
+    aging: [['faixa', 'Faixa de atraso'], ['qtd', 'Faturas'], ['valor', 'Valor', 'n']],
+    distAtraso: [['faixa', 'Atraso no pagamento'], ['qtd', 'Faturas', 'n'], ['valor', 'Valor', 'n']]
   };
 
   function csvVal(v, numeric) {
@@ -692,10 +850,20 @@
   document.querySelectorAll('#regime button').forEach(function (b) {
     b.addEventListener('click', function () {
       try { localStorage.setItem(REGIME_KEY, b.getAttribute('data-regime')); } catch (e) {}
-      paintRegime(); render();
+      paintRegime();
+  (function () {
+    var c = getComp(); $('tol').value = c.tol; $('uteis').checked = c.uteis;
+    $('tol').addEventListener('change', function () { saveComp(); render(); });
+    $('uteis').addEventListener('change', function () { saveComp(); render(); });
+  })(); render();
     });
   });
   paintRegime();
+  (function () {
+    var c = getComp(); $('tol').value = c.tol; $('uteis').checked = c.uteis;
+    $('tol').addEventListener('change', function () { saveComp(); render(); });
+    $('uteis').addEventListener('change', function () { saveComp(); render(); });
+  })();
   $('reload').addEventListener('click', function () { load(false); });
   $('reload-full').addEventListener('click', function () { DATA = null; load(true); });
   document.querySelectorAll('[data-export]').forEach(function (b) {

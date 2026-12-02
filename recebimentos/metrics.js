@@ -39,6 +39,33 @@
     return m ? m[1].toUpperCase() : '(sem prefixo)';
   }
 
+  // ---------- Calendário bancário (feriados nacionais) ----------
+  function easter(y) {
+    var a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4,
+        f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30,
+        i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451),
+        month = Math.floor((h + l - 7 * m + 114) / 31), day = ((h + l - 7 * m + 114) % 31) + 1;
+    return Math.floor(Date.UTC(y, month - 1, day) / 86400000);
+  }
+  var holidayCache = {};
+  function holidays(y) {
+    if (holidayCache[y]) return holidayCache[y];
+    var set = {};
+    ['01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '11-20', '12-25'].forEach(function (md) {
+      set[dayNum(y + '-' + md)] = true;
+    });
+    var e = easter(y);
+    [e - 48, e - 47, e - 2, e + 60].forEach(function (d) { set[d] = true; }); // Carnaval (seg/ter), Sexta Santa, Corpus Christi
+    holidayCache[y] = set;
+    return set;
+  }
+  function isBusinessDay(dn) {
+    var dow = (dn + 4) % 7; // 1970-01-01 foi quinta-feira (4)
+    if (dow === 0 || dow === 6) return false;
+    var y = new Date(dn * 86400000).getUTCFullYear();
+    return !holidays(y)[dn];
+  }
+
   function round2(n) { return Math.round(n * 100) / 100; }
 
   function isValidInvoice(inv) {
@@ -103,6 +130,24 @@
     var start = opts.start, end = opts.end, today = opts.today;
     var todayN = dayNum(today);
     var clientId = opts.clientId || '';
+
+    // Vencimento efetivo: se cair em fim de semana/feriado vai para o próximo dia útil,
+    // e soma a tolerância de compensação (em dias úteis ou corridos).
+    var tol = Math.max(0, Math.min(30, parseInt(opts.tolerancia, 10) || 0));
+    var uteis = opts.diasUteis !== false;
+    var effMemo = {};
+    function effDueN(inv) {
+      var due = dueStrict(inv);
+      if (!due) return null;
+      if (effMemo[due] !== undefined) return effMemo[due];
+      var dn = dayNum(due);
+      if (uteis) {
+        while (!isBusinessDay(dn)) dn++;
+        for (var t = 0; t < tol; t++) { dn++; while (!isBusinessDay(dn)) dn++; }
+      } else dn += tol;
+      effMemo[due] = dn;
+      return dn;
+    }
 
     var clientsById = {};
     (data.clients || []).forEach(function (c) { clientsById[c.id] = c; });
@@ -203,7 +248,10 @@
       if (inRange(i.date, start, end)) {
         faturado += i.amount; qtdFaturas++;
         var fm = byMonth[monthKey(i.date)];
-        if (fm) { fm.faturado += i.amount; if (isOpen(i)) fm.emAberto += i.balance; }
+        if (fm) {
+          fm.faturado += i.amount; if (isOpen(i)) fm.emAberto += i.balance;
+          (fm.cli || (fm.cli = {}))[i.client_id] = true;
+        }
       }
       var due = dueOf(i);
       if (inRange(due, start, end) && byMonth[monthKey(due)]) {
@@ -235,7 +283,7 @@
     invoices.forEach(function (i) {
       if (!isOpen(i)) return;
       emAberto += i.balance;
-      var dueN = dayNum(dueStrict(i));
+      var dueN = effDueN(i);
       var atraso = dueN === null ? 0 : todayN - dueN;
       if (atraso > 0) {
         vencido += i.balance;
@@ -262,12 +310,19 @@
     var vencPeriodoTotal = 0, vencPeriodoAberto = 0;
     // Pontualidade: faturas pagas com vencimento no período.
     var pagasPeriodo = 0, pagasEmDia = 0, atrasoPond = 0, pesoAtraso = 0;
+    var distAtraso = [
+      { faixa: 'Em dia', min: 0, max: 0, qtd: 0, valor: 0 },
+      { faixa: '1–3 dias', min: 1, max: 3, qtd: 0, valor: 0 },
+      { faixa: '4–10 dias', min: 4, max: 10, qtd: 0, valor: 0 },
+      { faixa: '11–30 dias', min: 11, max: 30, qtd: 0, valor: 0 },
+      { faixa: 'Mais de 30 dias', min: 31, max: Infinity, qtd: 0, valor: 0 }
+    ];
 
     invoices.forEach(function (i) {
       var due = dueStrict(i);
       // Caixa: faturas que venceram no período. Competência: faturas emitidas no período.
       if (!due || !inRange(regime === 'competencia' ? i.date : due, start, end)) return;
-      var dueN = dayNum(due);
+      var dueN = effDueN(i);
       if (dueN < todayN) {
         vencPeriodoTotal += i.amount;
         if (isOpen(i)) vencPeriodoAberto += i.balance;
@@ -277,7 +332,23 @@
         pagasPeriodo++;
         if (d === 0) pagasEmDia++;
         atrasoPond += d * i.amount; pesoAtraso += i.amount;
+        for (var q = 0; q < distAtraso.length; q++) {
+          if (d >= distAtraso[q].min && d <= distAtraso[q].max) { distAtraso[q].qtd++; distAtraso[q].valor += i.amount; break; }
+        }
       }
+    });
+
+    // Prazo médio de recebimento (PMR): dias da emissão da fatura até o pagamento, ponderado pelo valor.
+    var pmrSoma = 0, pmrPeso = 0;
+    payments.forEach(function (p) {
+      (p.paymentables || []).forEach(function (pa) {
+        var inv = invById[pa.invoice_id];
+        if (!inv || !inv.date || (allowedInv && !allowedInv[inv.id])) return;
+        if (!inRange(regime === 'competencia' ? inv.date : p.date, start, end)) return;
+        var v = (pa.amount || 0) - (pa.refunded || 0);
+        if (v <= 0) return;
+        pmrSoma += Math.max(0, dayNum(p.date) - dayNum(inv.date)) * v; pmrPeso += v;
+      });
     });
 
     // ---------- Ranking de clientes ----------
@@ -299,14 +370,14 @@
       if (isOpen(i)) {
         r = cli(i.client_id);
         r.emAberto += i.balance;
-        var dueN = dayNum(dueStrict(i));
+        var dueN = effDueN(i);
         var at = dueN === null ? 0 : todayN - dueN;
         if (at > 0) { r.vencido += i.balance; r.faturasVencidas++; r.maiorAtraso = Math.max(r.maiorAtraso, at); }
       }
       var due = dueStrict(i);
       if (due && inRange(regime === 'competencia' ? i.date : due, start, end) && i.status_id === INV_PAID && paidOn[i.id]) {
         r = cli(i.client_id);
-        var d = Math.max(0, dayNum(paidOn[i.id]) - dayNum(due));
+        var d = Math.max(0, dayNum(paidOn[i.id]) - effDueN(i));
         r.faturasPagas++; if (d === 0) r.pagasEmDia++;
         r.somaAtraso += d * i.amount; r.pesoAtraso += i.amount;
       }
@@ -346,6 +417,24 @@
 
     var numClientesAtivos = lista.length;
 
+    // Curva ABC / concentração de receita (pelo faturado no período)
+    var fat = lista.filter(function (r) { return r.faturado > 0; }).sort(function (a, b) { return b.faturado - a.faturado; });
+    var totFat = fat.reduce(function (s2, r) { return s2 + r.faturado; }, 0);
+    var acum = 0, abcCount = { A: 0, B: 0, C: 0 }, abcValor = { A: 0, B: 0, C: 0 };
+    var abc = fat.map(function (r, idx) {
+      var antes = acum;
+      acum += r.faturado;
+      var classe = totFat > 0 && antes / totFat < 0.8 ? 'A' : (totFat > 0 && antes / totFat < 0.95 ? 'B' : 'C');
+      abcCount[classe]++; abcValor[classe] += r.faturado;
+      return { posicao: idx + 1, cliente: r.cliente, client_id: r.client_id, faturado: r.faturado,
+        participacao: totFat > 0 ? r.faturado / totFat : 0, acumulado: totFat > 0 ? acum / totFat : 0, classe: classe,
+        pontualidade: r.pontualidade, vencido: r.vencido };
+    });
+    var top = function (n) { return fat.slice(0, n).reduce(function (s2, r) { return s2 + r.faturado; }, 0) / (totFat || 1); };
+
+    // Atrasadores recorrentes: 3+ faturas pagas e menos da metade em dia
+    var recorrentes = lista.filter(function (r) { return r.faturasPagas >= 3 && r.pontualidade !== null && r.pontualidade < 0.5; });
+
     return {
       kpis: {
         recebido: round2(recebido),
@@ -363,13 +452,28 @@
         atrasoMedio: pesoAtraso > 0 ? Math.round(atrasoPond / pesoAtraso * 10) / 10 : 0,
         pctEmDia: pagasPeriodo > 0 ? pagasEmDia / pagasPeriodo : null,
         clientesInadimplentes: Object.keys(clientesInad).length,
-        clientesAtivos: numClientesAtivos
+        clientesAtivos: numClientesAtivos,
+        clientesFaturados: fat.length,
+        pmr: pmrPeso > 0 ? Math.round(pmrSoma / pmrPeso * 10) / 10 : null,
+        pagasPeriodo: pagasPeriodo,
+        top1: fat.length ? top(1) : 0, top5: top(5), top10: top(10),
+        atrasadoresRecorrentes: recorrentes.length,
+        ticketCliente: fat.length ? round2(totFat / fat.length) : 0
       },
+      clientesFaturadosIds: fat.map(function (r) { return r.client_id; }),
+      faturadoPorCliente: fat.reduce(function (o, r) { o[r.client_id] = r.faturado; return o; }, {}),
+      nomes: lista.reduce(function (o, r) { o[r.client_id] = r.cliente; return o; }, {}),
+      abc: abc,
+      abcResumo: ['A', 'B', 'C'].map(function (c) { return { classe: c, clientes: abcCount[c], valor: round2(abcValor[c]),
+        participacao: totFat > 0 ? abcValor[c] / totFat : 0 }; }),
+      distAtraso: distAtraso.map(function (d) { return { faixa: d.faixa, qtd: d.qtd, valor: round2(d.valor) }; }),
+      recorrentes: recorrentes.sort(function (a, b) { return a.pontualidade - b.pontualidade; }),
       regime: regime,
       porMes: months.map(function (m) {
         var b = byMonth[m];
         return { mes: m, recebido: round2(b.recebido), previsto: round2(b.previsto),
-          faturado: round2(b.faturado), emAberto: round2(b.emAberto), aReceber: round2(projecao[m] || 0) };
+          faturado: round2(b.faturado), emAberto: round2(b.emAberto), aReceber: round2(projecao[m] || 0),
+          clientes: b.cli ? Object.keys(b.cli).length : 0 };
       }),
       porForma: tipos,
       aging: aging.map(function (a) { return { faixa: a.faixa, valor: round2(a.valor), qtd: a.qtd }; }),
@@ -381,7 +485,7 @@
     };
   }
 
-  var api = { compute: compute, prefixOf: prefixOf, dayNum: dayNum, monthsBetween: monthsBetween, PAYMENT_TYPES: PAYMENT_TYPES };
+  var api = { compute: compute, isBusinessDay: isBusinessDay, prefixOf: prefixOf, dayNum: dayNum, monthsBetween: monthsBetween, PAYMENT_TYPES: PAYMENT_TYPES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Metrics = api;
 })(this);

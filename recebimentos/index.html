@@ -71,6 +71,34 @@
   .chip .cnt { color: var(--text-2); font-size: 12px; }
   button.link { border: none; background: none; color: var(--text-2); text-decoration: underline; padding: 7px 4px; }
   button.link:hover { color: var(--text); background: none; }
+  .delta { font-size: 12px; margin-top: 6px; display: inline-flex; gap: 4px; align-items: center; }
+  .delta.good { color: var(--good); } .delta.bad { color: var(--critical); } .delta.flat { color: var(--text-2); }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .prev-label { font-size: 12px; color: var(--text-2); margin: -10px 0 16px; }
+  .insights { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .ins { display: flex; gap: 10px; align-items: flex-start; line-height: 1.5; padding: 8px 10px; border-radius: 8px; background: var(--hover); }
+  .ins b { font-weight: 600; }
+  .ins > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+  .ins { position: relative; }
+  .ins-ic { flex: none; width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 700; color: #fff; margin-top: 1px; }
+  .ins.ok .ins-ic { background: #0aac23; } .ins.mid .ins-ic { background: #fbb315; color: #0b0b0b; }
+  .ins.bad .ins-ic { background: #dc3c3d; } .ins.info .ins-ic { background: var(--s1); }
+  .minis { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .mini { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; min-width: 0; }
+  .mini .lbl { font-size: 12px; color: var(--text-2); }
+  .mini .mv { font-size: 18px; font-weight: 600; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mini .sub { font-size: 12px; color: var(--text-2); margin-top: 2px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .two > div { min-width: 0; }
+  .sub-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+  .sub-head h3 { font-size: 13px; font-weight: 600; margin: 0; }
+  .table-wrap.short { max-height: 320px; }
+  .comp { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; font-size: 13px; }
+  label.inline { display: inline-flex; align-items: center; gap: 8px; color: var(--text); font-size: 13px; }
+  label.inline input[type=number] { width: 64px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; }
+  label.inline input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); }
+  @media (max-width: 800px) { .two { grid-template-columns: 1fr; } }
   .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin-bottom: 20px; }
   .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px;
     min-width: 0; container-type: inline-size; }
@@ -79,7 +107,7 @@
     white-space: nowrap; overflow: hidden; line-height: 1.25; }
   .kpi .sub { font-size: 12px; color: var(--text-2); margin-top: 4px; }
   .kpi .val.bad { color: var(--critical); }
-  .grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 16px; }
+  .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; }
   .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; min-width: 0; }
   .span-12 { grid-column: span 12; } .span-8 { grid-column: span 8; } .span-6 { grid-column: span 6; } .span-4 { grid-column: span 4; }
   @media (max-width: 1000px) { .span-8, .span-6, .span-4 { grid-column: span 12; } }
@@ -168,7 +196,14 @@
       <div class="global-lbl"><b>Prefixos</b><span>Considerar faturas com o prefixo</span></div>
       <div class="chips" id="prefixos" role="group" aria-label="Prefixos de fatura"></div>
     </div>
-    <div class="global-note">Essas duas escolhas ficam salvas neste navegador.</div>
+    <div class="global-row">
+      <div class="global-lbl"><b>Compensação</b><span>Quando um pagamento conta como em dia</span></div>
+      <div class="comp">
+        <label class="inline">Tolerância <input type="number" id="tol" min="0" max="15" step="1" inputmode="numeric"> dias</label>
+        <label class="inline"><input type="checkbox" id="uteis"> Contar em dias úteis (fim de semana e feriado nacional passam para o próximo dia útil)</label>
+      </div>
+    </div>
+    <div class="global-note">Essas escolhas ficam salvas neste navegador.</div>
   </section>
 
   <section class="filters" aria-label="Filtros">
@@ -196,8 +231,17 @@
   </section>
 
   <section class="kpis" id="kpis" aria-label="Indicadores"></section>
+  <p class="prev-label" id="prev-label"></p>
 
   <section class="grid">
+    <div class="card span-12">
+      <div class="card-head"><div>
+        <h2>Resumo executivo</h2>
+        <p class="desc">Leitura automática dos números do período, com comparação ao período anterior.</p>
+      </div></div>
+      <ul class="insights" id="resumo"></ul>
+    </div>
+
     <div class="card span-8">
       <div class="card-head"><div>
         <h2 id="mes-title">Fluxo de caixa por mês</h2>
@@ -216,17 +260,53 @@
 
     <div class="card span-4">
       <div class="card-head"><div>
+        <h2>Pontualidade dos pagamentos</h2>
+        <p class="desc" id="pont-desc"></p>
+      </div><div class="actions"><button class="small" data-export="distAtraso">CSV</button></div></div>
+      <div id="chart-pont"></div>
+    </div>
+    <div class="card span-4">
+      <div class="card-head"><div>
         <h2>Aging da inadimplência</h2>
         <p class="desc">Saldo vencido em aberto hoje, por dias de atraso.</p>
       </div><div class="actions"><button class="small" data-export="aging">CSV</button></div></div>
       <div id="chart-aging"></div>
     </div>
-    <div class="card span-8">
+    <div class="card span-4">
+      <div class="card-head"><div>
+        <h2>Atrasadores recorrentes</h2>
+        <p class="desc">Clientes com 3 ou mais faturas pagas no período e menos da metade em dia.</p>
+      </div><div class="actions"><button class="small" data-export="recorrentes">CSV</button></div></div>
+      <div class="table-wrap short" id="tbl-recorrentes"></div>
+    </div>
+
+    <div class="card span-12">
       <div class="card-head"><div>
         <h2>Faturas vencidas em aberto</h2>
         <p class="desc">Situação de hoje, independente do período. Clique na fatura para abrir no Invoice Ninja.</p>
       </div><div class="actions"><button class="small" data-export="vencidas">Exportar CSV</button></div></div>
       <div class="table-wrap" id="tbl-vencidas"></div>
+    </div>
+
+    <div class="card span-12">
+      <div class="card-head"><div>
+        <h2>Concentração de receita (curva ABC)</h2>
+        <p class="desc">Classe A = clientes que somam os primeiros 80% do faturado; B = os 15% seguintes; C = os 5% finais.</p>
+      </div><div class="actions"><button class="small" data-export="abc">CSV</button></div></div>
+      <div class="minis" id="abc-resumo"></div>
+      <div class="table-wrap" id="tbl-abc"></div>
+    </div>
+
+    <div class="card span-12">
+      <div class="card-head"><div>
+        <h2>Base de clientes</h2>
+        <p class="desc">Comparação de quem foi faturado no período com o período anterior.</p>
+      </div></div>
+      <div class="minis" id="base-resumo"></div>
+      <div class="two">
+        <div><div class="sub-head"><h3>Novos ou reativados</h3><button class="small" data-export="novos">CSV</button></div><div class="table-wrap short" id="tbl-novos"></div></div>
+        <div><div class="sub-head"><h3>Faturaram no período anterior e não neste</h3><button class="small" data-export="perdidos">CSV</button></div><div class="table-wrap short" id="tbl-perdidos"></div></div>
+      </div>
     </div>
 
     <div class="card span-6">
@@ -265,6 +345,9 @@
     <b>Como os números são calculados.</b>
     Com a base da análise limitada a alguns prefixos, os recebimentos contam só a parte de cada pagamento aplicada a faturas desses prefixos.
     Faturas em rascunho, canceladas, revertidas ou excluídas ficam de fora. Faturas sem data de vencimento nunca contam como vencidas (mesma regra do Invoice Ninja).
+    <b>Compensação</b>: o vencimento efetivo é o vencimento da fatura, levado ao próximo dia útil quando cai em fim de semana ou feriado nacional (se marcado), mais a tolerância escolhida; vale para atraso, pontualidade, vencido e aging. Com tolerância 0 e sem dias úteis, os números batem com o Invoice Ninja.
+    <b>Prazo médio de recebimento</b>: dias da emissão da fatura ao pagamento, ponderado pelo valor.
+    <b>Comparação</b>: com o período imediatamente anterior de mesmo tamanho (meses fechados comparam com os mesmos meses anteriores).
     <b>Regime de caixa</b>: cada recebimento conta na data do pagamento. <b>Regime de competência</b>: conta no mês de emissão da fatura que ele quitou (pagamento sem fatura vinculada fica na data do pagamento).
     <b>Inadimplência do período</b>: das faturas que venceram dentro do período (caixa) ou que foram emitidas no período (competência), já vencidas até hoje, a parte que ainda está em aberto.
     <b>Inadimplência da carteira</b>: saldo vencido ÷ todo o saldo em aberto hoje.

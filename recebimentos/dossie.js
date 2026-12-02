@@ -498,9 +498,9 @@
       '.ins .ic{flex:none;width:16px;height:16px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:8pt;font-weight:700;color:#fff;margin-top:1px}' +
       '.ins .ok .ic,.ins li.ok .ic{background:' + T.good + '}.ins li.mid .ic{background:' + T.warn + ';color:#111}.ins li.bad .ic{background:' + T.bad + '}.ins li.info .ic{background:' + T.info + '}' +
       '.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3mm}' +
-      '.kpi{background:' + T.panel + ';border:1px solid ' + T.border + ';border-radius:8px;padding:3mm 3.2mm;min-width:0;display:flex;flex-direction:column}' +
+      '.kpi{background:' + T.panel + ';border:1px solid ' + T.border + ';border-radius:8px;padding:3mm 3.2mm;min-width:0;display:flex;flex-direction:column;container-type:inline-size}' +
       '.k-l{font-size:7.5pt;color:' + T.text2 + '}' +
-      '.k-v{font-size:13pt;font-weight:700;margin-top:1.2mm;white-space:nowrap;overflow:hidden;letter-spacing:-.01em}' +
+      '.k-v{font-size:min(13pt,9.5cqi);font-weight:700;margin-top:1.2mm;white-space:nowrap;overflow:hidden;letter-spacing:-.01em}' +
       '.k-v.bad{color:' + T.bad + '}' +
       '.k-s{font-size:7pt;color:' + T.text2 + ';margin-top:.8mm;line-height:1.35}' +
       '.k-d{margin-top:1.2mm}.k-sp{margin-top:auto;padding-top:2mm}' +
@@ -527,8 +527,8 @@
       '.note{font-size:8pt;color:' + T.text2 + ';margin:2mm 0 0}' +
       '.empty{color:' + T.text2 + ';font-size:9pt}' +
       '.minis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3mm;margin-bottom:4mm}' +
-      '.mini{background:' + T.panel + ';border:1px solid ' + T.border + ';border-radius:8px;padding:3mm;display:flex;flex-direction:column;gap:1mm;min-width:0}' +
-      '.mini span{font-size:7.5pt;color:' + T.text2 + '}.mini b{display:block;font-size:13pt;white-space:nowrap;overflow:hidden}.mini em{font-style:normal;font-size:7.5pt;color:' + T.text2 + '}' +
+      '.mini{background:' + T.panel + ';border:1px solid ' + T.border + ';border-radius:8px;padding:3mm;display:flex;flex-direction:column;gap:1mm;min-width:0;container-type:inline-size}' +
+      '.mini span{font-size:7.5pt;color:' + T.text2 + '}.mini b{display:block;font-size:min(13pt,9.5cqi);white-space:nowrap;overflow:hidden}.mini em{font-style:normal;font-size:7.5pt;color:' + T.text2 + '}' +
       '.meth p{font-size:9pt;line-height:1.6;margin:0 0 3mm;color:' + T.text + '}.meth b{font-weight:600}' +
       // capa
       '.cover{background:' + T.coverBg + ';color:' + T.coverText + '}' +
@@ -539,7 +539,7 @@
       '.cv-main h1{font-size:38pt;line-height:1.05;letter-spacing:-.02em;margin:0;font-weight:700}' +
       '.cv-per{font-size:13pt;color:' + T.coverText2 + ';margin:6mm 0 0}' +
       '.cv-hero{position:relative;display:grid;grid-template-columns:repeat(3,1fr);gap:5mm;margin-top:18mm;padding-top:7mm;border-top:1px solid rgba(' + T.coverLine + ',.15)}' +
-      '.cv-hl{font-size:8.5pt;color:' + T.coverText2 + '}.cv-hv{font-size:17pt;font-weight:700;margin-top:2mm;white-space:nowrap;overflow:hidden}.cv-hero>div{min-width:0}' +
+      '.cv-hl{font-size:8.5pt;color:' + T.coverText2 + '}.cv-hv{font-size:min(17pt,8.5cqi);font-weight:700;margin-top:2mm;white-space:nowrap;overflow:hidden}.cv-hero>div{min-width:0;container-type:inline-size}' +
       '.cv-params{position:relative;margin-top:auto;display:grid;grid-template-columns:1fr 1fr;gap:3mm 8mm;font-size:8.5pt}' +
       '.cv-params span{display:block;color:' + T.coverText2 + ';margin-bottom:.8mm}.cv-params b{font-weight:500}';
 
@@ -547,7 +547,7 @@
     return '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
       '<title>' + esc(title) + '</title><link rel="stylesheet" href="' + location.origin + '/rsms/inter.css"><style>' + css + '</style></head><body>' +
       (o.server ? '' : '<div class="bar"><span>Dossiê pronto (' + N + ' páginas). Na janela de impressão, escolha <b>Salvar como PDF</b>, papel A4 e margens nenhuma, com gráficos de fundo ativados.</span><button onclick="window.print()">Salvar como PDF</button></div>') +
-      '<div class="wrap">' + body + '</div>' + FIT + (o.server ? '' :
+      '<div class="wrap">' + body + '</div>' + (o.server ? '' :
       '<script>(function(){function fit(){var w=window.innerWidth,p=794;document.querySelector(".wrap").style.zoom=w<p+20?((w-12)/p):"";}fit();addEventListener("resize",fit);' +
       'addEventListener("beforeprint",function(){document.querySelector(".wrap").style.zoom="";});addEventListener("afterprint",fit);' +
       'var go=function(){setTimeout(function(){try{window.print()}catch(e){}},350)};if(document.fonts&&document.fonts.ready)document.fonts.ready.then(go);else go();})();<\/script>') +

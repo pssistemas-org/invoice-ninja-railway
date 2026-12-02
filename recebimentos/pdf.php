@@ -111,8 +111,26 @@ function inter_css(string $local, string $host): string
     if ($out !== '') @file_put_contents($cache, $out);
     return $out;
 }
+// Segurança: o HTML vem do navegador, então só aceitamos conteúdo estático e sem
+// nenhuma referência externa (arquivos do servidor, rede interna, outros sites).
+$html = preg_replace('#<link[^>]+/rsms/inter\.css[^>]*>#i', '<!--FONT-->', $html, 1);
+$html = preg_replace('#<meta\s+(?:charset="utf-8"|name="viewport"[^>]*)\s*>#i', '', $html);
+$proibido = [
+    '#<\s*(script|iframe|frame|frameset|object|embed|base|link|meta|portal|applet|form|input|button|video|audio|source|track|img|image|use|foreignobject|animate|set)\b#i',
+    '#\bon[a-z]+\s*=#i',                                                     // handlers de evento
+    '#\b(?:src|href|xlink:href|action|formaction|poster|background|data)\s*=\s*["\']?\s*(?!\#)[^"\'\s>]#i', // qualquer link/arquivo
+    '#url\(\s*["\']?\s*(?!\#)#i',                                            // url() em CSS, exceto url(#id)
+    '#@import#i', '#\bfile:#i', '#\bjavascript:#i', '#expression\s*\(#i',
+];
+foreach ($proibido as $re) {
+    if (preg_match($re, $html)) {
+        fail(400, 'Conteúdo do relatório não permitido.');
+    }
+}
 $fontCss = inter_css($local, $host);
-$html = preg_replace('#<link[^>]+/rsms/inter\.css[^>]*>#', $fontCss !== '' ? '<style>' . $fontCss . '</style>' : '', $html);
+$csp = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; font-src data:; img-src data:">';
+$html = str_replace('<!--FONT-->', $fontCss !== '' ? '<style>' . $fontCss . '</style>' : '', $html);
+$html = preg_replace('#<head>#i', '<head>' . $csp, $html, 1);
 
 // 3) Chrome headless -> PDF
 $chrome = null;
@@ -135,6 +153,9 @@ $cmd = [
     '--user-data-dir=' . $dir . '/profile',
     '--no-pdf-header-footer', '--print-to-pdf-no-header',
     '--virtual-time-budget=8000', '--run-all-compositor-stages-before-draw',
+    // sem acesso à rede: o PDF só pode usar o que está dentro do próprio HTML
+    '--host-resolver-rules=MAP * ~NOTFOUND', '--disable-background-networking', '--disable-javascript',
+    '--proxy-server=127.0.0.1:9', '--proxy-bypass-list=<-loopback>',
     '--print-to-pdf=' . $out, 'file://' . $in,
 ];
 $proc = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $dir, ['HOME' => $dir]);

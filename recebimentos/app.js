@@ -26,6 +26,9 @@
   }
 
   function needLogin() {
+    // sem sessão: apaga a cópia local dos dados deste navegador
+    try { indexedDB.deleteDatabase('recebimentos'); } catch (e) {}
+    DATA = null; RESULT = null;
     showState('<h2>Entre no Invoice Ninja primeiro</h2>' +
       '<p>Esta tela usa a mesma sessão do Invoice Ninja. Faça login e volte aqui.</p>' +
       '<p><a href="/login"><button class="primary">Ir para o login</button></a></p>');

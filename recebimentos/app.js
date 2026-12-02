@@ -850,19 +850,72 @@
   document.querySelectorAll('#regime button').forEach(function (b) {
     b.addEventListener('click', function () {
       try { localStorage.setItem(REGIME_KEY, b.getAttribute('data-regime')); } catch (e) {}
-      paintRegime();
-  (function () {
-    var c = getComp(); $('tol').value = c.tol; $('uteis').checked = c.uteis;
-    $('tol').addEventListener('change', function () { saveComp(); render(); });
-    $('uteis').addEventListener('change', function () { saveComp(); render(); });
-  })(); render();
+      paintRegime(); render();
     });
   });
   paintRegime();
+
+  // Compensação
   (function () {
     var c = getComp(); $('tol').value = c.tol; $('uteis').checked = c.uteis;
     $('tol').addEventListener('change', function () { saveComp(); render(); });
     $('uteis').addEventListener('change', function () { saveComp(); render(); });
+  })();
+
+  // Tema da tela
+  (function () {
+    var KEY = 'recebimentos.tema';
+    function cur() { try { return localStorage.getItem(KEY) || 'auto'; } catch (e) { return 'auto'; } }
+    function apply() {
+      var t = cur();
+      if (t === 'auto') document.documentElement.removeAttribute('data-theme');
+      else document.documentElement.setAttribute('data-theme', t);
+      document.querySelectorAll('#theme button').forEach(function (b) {
+        b.setAttribute('aria-pressed', b.getAttribute('data-theme-opt') === t ? 'true' : 'false');
+      });
+    }
+    document.querySelectorAll('#theme button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        try { localStorage.setItem(KEY, b.getAttribute('data-theme-opt')); } catch (e) {}
+        apply(); if (RESULT) render();
+      });
+    });
+    apply();
+  })();
+
+  // Relatórios PDF (dossiê e simples)
+  (function () {
+    var dlg = $('dlg-dossie');
+    $('btn-dossie').addEventListener('click', function () {
+      if (!RESULT) return;
+      if (dlg.showModal) dlg.showModal(); else gerar();
+    });
+    dlg.querySelectorAll('input[name=dmode]').forEach(function (r) {
+      r.addEventListener('change', function () {
+        var simples = dlg.querySelector('input[name=dmode]:checked').value === 'simples';
+        $('fs-simples').hidden = !simples; $('fs-dossie').hidden = simples;
+      });
+    });
+    // window.open precisa acontecer dentro do clique (bloqueador de pop-up)
+    $('dlg-ok').addEventListener('click', function (e) { e.preventDefault(); gerar(); dlg.close(); });
+    function gerar() {
+      var theme = (dlg.querySelector('input[name=dtheme]:checked') || {}).value || 'light';
+      var mode = (dlg.querySelector('input[name=dmode]:checked') || {}).value || 'dossie';
+      var secs = {};
+      dlg.querySelectorAll('input[name=dsec]').forEach(function (c) { secs[c.value] = c.checked; });
+      var sel = selectedPrefixes();
+      var cliSel = $('cliente');
+      Dossie.open({
+        theme: theme, sections: secs, mode: mode, report: $('dreport').value, result: RESULT, prev: PREV,
+        start: $('start').value, end: $('end').value, regime: getRegime(), comp: getComp(), compLabel: compLabel(getComp()),
+        prefixes: sel.length === allPrefixes.length ? 'todos' : sel.map(function (p) { return p + '-'; }).join(' '),
+        cliente: cliSel.value ? cliSel.options[cliSel.selectedIndex].text : 'todos os clientes',
+        insights: Array.prototype.map.call(document.querySelectorAll('#resumo .ins'), function (li) {
+          return { level: li.className.replace('ins ', ''), html: li.lastElementChild.innerHTML };
+        }),
+        geradoEm: new Date().toLocaleString('pt-BR')
+      });
+    }
   })();
   $('reload').addEventListener('click', function () { load(false); });
   $('reload-full').addEventListener('click', function () { DATA = null; load(true); });

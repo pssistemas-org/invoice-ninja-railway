@@ -11,7 +11,7 @@
     color-scheme: light;
     --page: #f9f9f9; --surface: #ffffff; --border: rgba(11,11,11,0.10);
     --text: #191919; --text-2: #666666; --grid: #e7e7e7; --axis: #c2c2c2;
-    --s1: #257de0; --s2: #f47230;
+    --s1: #257de0; --s2: #f47230; --s3: #00b894;
     --ord1: #84b9f3; --ord2: #519ced; --ord3: #2370cd; --ord4: #1757ac;
     --good: #006c10; --critical: #dc3c3d; --warning: #b77900;
     --accent: #191919; --hover: #f2f2f2; --chip: #efefef;
@@ -21,7 +21,7 @@
       color-scheme: dark;
       --page: #0b0b0b; --surface: #191919; --border: rgba(255,255,255,0.10);
       --text: #efefef; --text-2: #9c9c9c; --grid: #303030; --axis: #474747;
-      --s1: #338ced; --s2: #e76624;
+      --s1: #338ced; --s2: #e76624; --s3: #00a888;
       --ord1: #6aabf1; --ord2: #338ced; --ord3: #2370cd; --ord4: #1757ac;
       --good: #53c556; --critical: #eb6263; --warning: #fbb315;
       --accent: #efefef; --hover: #232323; --chip: #2a2a2a;
@@ -50,6 +50,16 @@
   button.small { min-height: 30px; padding: 4px 10px; font-size: 12px; }
   .global { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; background: var(--surface);
     border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px; margin-bottom: 16px; }
+  .global { flex-direction: column; align-items: stretch; }
+  .global-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+  .global-row .global-lbl { width: 190px; }
+  .global-note { font-size: 11px; color: var(--text-2); }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .seg button { border: none; border-radius: 0; min-height: 34px; padding: 6px 14px; background: var(--surface); }
+  .seg button + button { border-left: 1px solid var(--border); }
+  .seg button small { color: var(--text-2); font-size: 11px; margin-left: 4px; }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: var(--surface); }
+  .seg button[aria-pressed="true"] small { color: var(--surface); opacity: .75; }
   .global-lbl { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--text-2); }
   .global-lbl b { color: var(--text); font-size: 13px; font-weight: 600; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -77,7 +87,8 @@
   .card .desc { font-size: 12px; color: var(--text-2); margin: 4px 0 12px; }
   .card-head { display: flex; align-items: flex-start; gap: 12px; }
   .card-head .actions { margin-left: auto; display: flex; gap: 8px; }
-  .legend { display: flex; gap: 16px; font-size: 12px; color: var(--text-2); margin-bottom: 8px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--text-2); margin-bottom: 8px; }
+  .legend span { white-space: nowrap; }
   .legend span::before { content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 2px;
     margin-right: 6px; vertical-align: -1px; background: var(--c); }
   svg text { fill: var(--text-2); font-size: 11px; font-family: inherit; }
@@ -124,6 +135,10 @@
     .card { padding: 12px; }
     .card-head { flex-wrap: wrap; }
     .global { padding: 10px 12px; }
+    .global-row .global-lbl { width: 100%; }
+    .seg { display: flex; width: 100%; }
+    .seg button { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; padding: 6px 8px; }
+    .seg button small { margin-left: 0; }
   }
   .note { font-size: 12px; color: var(--text-2); margin-top: 24px; line-height: 1.6; }
   .note b { color: var(--text); font-weight: 500; }
@@ -142,8 +157,18 @@
 
 <main id="app" class="hidden">
   <section class="global" aria-label="Base da análise">
-    <div class="global-lbl"><b>Base da análise</b><span>Considerar faturas com o prefixo (fica salvo neste navegador):</span></div>
-    <div class="chips" id="prefixos" role="group" aria-label="Prefixos de fatura"></div>
+    <div class="global-row">
+      <div class="global-lbl"><b>Regime</b><span>Em que mês o recebimento conta</span></div>
+      <div class="seg" id="regime" role="group" aria-label="Regime da análise">
+        <button type="button" data-regime="caixa" title="O recebimento conta na data em que o dinheiro entrou">Caixa <small>data do pagamento</small></button>
+        <button type="button" data-regime="competencia" title="O recebimento conta no mês em que a fatura foi emitida">Competência <small>mês da fatura</small></button>
+      </div>
+    </div>
+    <div class="global-row">
+      <div class="global-lbl"><b>Prefixos</b><span>Considerar faturas com o prefixo</span></div>
+      <div class="chips" id="prefixos" role="group" aria-label="Prefixos de fatura"></div>
+    </div>
+    <div class="global-note">Essas duas escolhas ficam salvas neste navegador.</div>
   </section>
 
   <section class="filters" aria-label="Filtros">
@@ -156,6 +181,8 @@
         <option value="12m">Últimos 12 meses</option>
         <option value="ano">Este ano</option>
         <option value="ano-passado">Ano passado</option>
+        <option value="proj3">Projeção: este mês + 2 próximos</option>
+        <option value="proj6">Últimos 3 meses + 3 próximos</option>
         <option value="custom">Personalizado</option>
       </select>
     </label>
@@ -173,16 +200,16 @@
   <section class="grid">
     <div class="card span-8">
       <div class="card-head"><div>
-        <h2>Recebido x previsto por mês</h2>
-        <p class="desc">Recebido = pagamentos líquidos de estornos. Previsto = valor das faturas com vencimento no mês.</p>
+        <h2 id="mes-title">Fluxo de caixa por mês</h2>
+        <p class="desc" id="mes-desc"></p>
       </div><div class="actions"><button class="small" data-export="porMes">Exportar CSV</button></div></div>
-      <div class="legend"><span style="--c: var(--s1)">Recebido</span><span style="--c: var(--s2)">Previsto</span></div>
+      <div class="legend" id="legend-mes"></div>
       <div id="chart-mes"></div>
     </div>
     <div class="card span-4">
       <div class="card-head"><div>
         <h2>Por forma de pagamento</h2>
-        <p class="desc">Recebido no período.</p>
+        <p class="desc" id="forma-desc">Recebido no período.</p>
       </div><div class="actions"><button class="small" data-export="porForma">CSV</button></div></div>
       <div id="chart-forma"></div>
     </div>
@@ -227,7 +254,7 @@
 
     <div class="card span-12">
       <div class="card-head"><div>
-        <h2>Recebimentos do período</h2>
+        <h2 id="rec-title">Recebimentos do período</h2>
         <p class="desc">Todos os pagamentos considerados nos totais acima.</p>
       </div><div class="actions"><button class="small" data-export="recebimentos">Exportar CSV</button></div></div>
       <div class="table-wrap" id="tbl-recebimentos"></div>
@@ -238,7 +265,8 @@
     <b>Como os números são calculados.</b>
     Com a base da análise limitada a alguns prefixos, os recebimentos contam só a parte de cada pagamento aplicada a faturas desses prefixos.
     Faturas em rascunho, canceladas, revertidas ou excluídas ficam de fora. Faturas sem data de vencimento nunca contam como vencidas (mesma regra do Invoice Ninja).
-    <b>Inadimplência do período</b>: das faturas que venceram dentro do período (até hoje), a parte que ainda está em aberto.
+    <b>Regime de caixa</b>: cada recebimento conta na data do pagamento. <b>Regime de competência</b>: conta no mês de emissão da fatura que ele quitou (pagamento sem fatura vinculada fica na data do pagamento).
+    <b>Inadimplência do período</b>: das faturas que venceram dentro do período (caixa) ou que foram emitidas no período (competência), já vencidas até hoje, a parte que ainda está em aberto.
     <b>Inadimplência da carteira</b>: saldo vencido ÷ todo o saldo em aberto hoje.
     <b>Atraso médio</b>: dias entre o vencimento e o último pagamento das faturas quitadas com vencimento no período, ponderado pelo valor.
     <b>Nota do cliente (0–100)</b>: 35% pontualidade, 25% ausência de saldo vencido, 25% receita no período (comparada ao maior cliente) e 15% dias de atraso.

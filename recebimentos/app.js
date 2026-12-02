@@ -242,6 +242,8 @@
       case '12m': return [new Date(y, m - 11, 1), endMonth];
       case 'ano': return [new Date(y, 0, 1), new Date(y, 11, 31)];
       case 'ano-passado': return [new Date(y - 1, 0, 1), new Date(y - 1, 11, 31)];
+      case 'proj3': return [new Date(y, m, 1), new Date(y, m + 3, 0)];
+      case 'proj6': return [new Date(y, m - 2, 1), new Date(y, m + 4, 0)];
     }
     return null;
   }
@@ -301,6 +303,35 @@
     });
   }
 
+  // ---------- Regime da análise: caixa x competência (salvo no navegador) ----------
+  var REGIME_KEY = 'recebimentos.regime';
+  function getRegime() {
+    try { return localStorage.getItem(REGIME_KEY) === 'competencia' ? 'competencia' : 'caixa'; } catch (e) { return 'caixa'; }
+  }
+  function paintRegime() {
+    var r = getRegime();
+    document.querySelectorAll('#regime button').forEach(function (b) {
+      b.setAttribute('aria-pressed', b.getAttribute('data-regime') === r ? 'true' : 'false');
+    });
+  }
+  function applyRegimeTexts(r) {
+    var comp = r === 'competencia';
+    $('mes-title').textContent = comp ? 'Faturado x recebido por mês de competência' : 'Fluxo de caixa por mês';
+    $('mes-desc').textContent = comp
+      ? 'Cada recebimento entra no mês em que a fatura foi emitida, mesmo que o dinheiro tenha entrado depois.'
+      : 'Recebido = pagamentos na data em que entraram. Previsto = faturas com vencimento no mês. A receber = saldo em aberto pelo vencimento (meses com * são projeção).';
+    $('forma-desc').textContent = comp ? 'Recebido das faturas emitidas no período.' : 'Recebido no período.';
+    $('rec-title').textContent = comp ? 'Recebimentos das faturas do período' : 'Recebimentos do período';
+    TABLES.recebimentos.cols = comp
+      ? [['competencia', 'Competência', 'date'], ['data', 'Pago em', 'date'], ['fatura', 'Fatura', 'fatura'],
+         ['cliente', 'Cliente', 'cliente'], ['forma', 'Forma', 'text'], ['valor', 'Valor', 'money']]
+      : [['data', 'Data', 'date'], ['numero', 'Pagamento', 'text'], ['cliente', 'Cliente', 'cliente'],
+         ['forma', 'Forma', 'text'], ['valor', 'Valor', 'money']];
+    EXPORTS.porMes = comp
+      ? [['mes', 'Mês de competência'], ['faturado', 'Faturado', 'n'], ['recebido', 'Recebido', 'n'], ['emAberto', 'Em aberto', 'n']]
+      : [['mes', 'Mês'], ['recebido', 'Recebido', 'n'], ['previsto', 'Previsto', 'n'], ['aReceber', 'A receber', 'n']];
+  }
+
   // ---------- Formatação ----------
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -322,10 +353,12 @@
     var start = $('start').value, end = $('end').value;
     if (!start || !end || start > end) return;
     var sel = selectedPrefixes();
+    var regime = getRegime();
     RESULT = Metrics.compute(DATA, { start: start, end: end, today: todayIso(), clientId: $('cliente').value,
-      prefixes: sel.length === allPrefixes.length ? null : sel });
+      prefixes: sel.length === allPrefixes.length ? null : sel, regime: regime });
+    applyRegimeTexts(regime);
     renderKpis(RESULT.kpis);
-    chartMes(RESULT.porMes);
+    chartMes(RESULT.porMes, regime);
     hbars($('chart-forma'), RESULT.porForma.map(function (r) { return { label: r.forma, value: r.valor }; }), 'var(--s1)');
     hbars($('chart-aging'), RESULT.aging.map(function (r, i) {
       return { label: r.faixa, value: r.valor, extra: r.qtd + (r.qtd === 1 ? ' fatura' : ' faturas'), color: 'var(--ord' + (i + 1) + ')' };
@@ -335,7 +368,9 @@
 
   function renderKpis(k) {
     var tiles = [
-      ['Recebido no período', BRL.format(k.recebido), k.qtdPagamentos + ' pagamentos · ticket médio ' + BRL.format(k.ticketMedio)],
+      RESULT.regime === 'competencia'
+        ? ['Recebido (competência)', BRL.format(k.recebido), (k.faturado > 0 ? PCT.format(k.recebido / k.faturado) + ' do faturado no período' : 'das faturas emitidas no período')]
+        : ['Recebido no período (caixa)', BRL.format(k.recebido), k.qtdPagamentos + ' pagamentos · ticket médio ' + BRL.format(k.ticketMedio)],
       ['Faturado no período', BRL.format(k.faturado), k.qtdFaturas + ' faturas emitidas'],
       ['Em aberto hoje', BRL.format(k.emAberto), BRL.format(k.aVencer) + ' a vencer ou sem vencimento'],
       ['Vencido hoje', BRL.format(k.vencido), k.clientesInadimplentes + ' cliente(s) inadimplente(s)', k.vencido > 0],
@@ -423,46 +458,71 @@
       'V' + (y + h - r) + 'Q' + (x + w) + ',' + (y + h) + ' ' + (x + w - r) + ',' + (y + h) + 'H' + x + 'Z';
   }
 
-  function chartMes(rows) {
+  // Séries do gráfico mensal conforme o regime
+  function seriesMes(regime) {
+    if (regime === 'competencia') return [
+      { k: 'faturado', label: 'Faturado no mês', c: 'var(--s2)' },
+      { k: 'recebido', label: 'Já recebido dessas faturas', c: 'var(--s1)' },
+      { k: 'emAberto', label: 'Ainda em aberto', c: 'var(--s3)' }
+    ];
+    return [
+      { k: 'recebido', label: 'Recebido', c: 'var(--s1)' },
+      { k: 'previsto', label: 'Previsto (vencimentos)', c: 'var(--s2)' },
+      { k: 'aReceber', label: 'A receber (em aberto)', c: 'var(--s3)' }
+    ];
+  }
+
+  function chartMes(rows, regime) {
     var box = $('chart-mes');
     box.innerHTML = '';
-    var W = Math.max(box.clientWidth, 320), H = 280, ml = 64, mr = 8, mt = 10, mb = 28;
+    var S = seriesMes(regime);
+    $('legend-mes').innerHTML = '';
+    S.forEach(function (s) {
+      var sp = document.createElement('span'); sp.style.setProperty('--c', s.c); sp.textContent = s.label;
+      $('legend-mes').appendChild(sp);
+    });
+    var W = Math.max(box.clientWidth, 300), H = 280, ml = 64, mr = 8, mt = 10, mb = 28;
     var svg = el('svg', { width: W, height: H, viewBox: '0 0 ' + W + ' ' + H, role: 'img',
-      'aria-label': 'Recebido e previsto por mês' }, box);
-    var max = niceMax(rows.reduce(function (m, r) { return Math.max(m, r.recebido, r.previsto); }, 0));
+      'aria-label': 'Valores por mês' }, box);
+    var max = niceMax(rows.reduce(function (m, r) {
+      return Math.max.apply(null, [m].concat(S.map(function (s) { return r[s.k]; })));
+    }, 0));
     var ph = H - mt - mb, pw = W - ml - mr;
-    for (var i = 0; i <= 4; i++) {
-      var v = max * i / 4, y = mt + ph - ph * i / 4;
+    var mant = max / Math.pow(10, Math.floor(Math.log10(max)));
+    var ticks = (Math.abs(mant - 2.5) < 1e-9 || Math.abs(mant - 5) < 1e-9 || Math.abs(mant - 10) < 1e-9) ? 5 : 4;
+    for (var i = 0; i <= ticks; i++) {
+      var v = max * i / ticks, y = mt + ph - ph * i / ticks;
       el('line', { x1: ml, x2: W - mr, y1: y, y2: y, 'class': i === 0 ? 'axis-line' : 'grid-line' }, svg);
       var t = el('text', { x: ml - 8, y: y + 4, 'text-anchor': 'end' }, svg); t.textContent = compact(v);
     }
-    var n = rows.length || 1, band = pw / n;
-    var gap = 2, bw = Math.max(3, Math.min(28, (band * 0.7 - gap) / 2));
+    var n = rows.length || 1, band = pw / n, gap = 2, k = S.length;
+    var bw = Math.max(2, Math.min(22, (band * 0.75 - gap * (k - 1)) / k));
+    var groupW = bw * k + gap * (k - 1);
     var step = Math.max(1, Math.ceil(n / Math.floor(pw / 48)));
+    var curMonth = todayIso().slice(0, 7);
     rows.forEach(function (r, idx) {
       var cx = ml + band * idx + band / 2;
       var g = el('g', { 'class': 'col' }, svg);
-      [['recebido', 'var(--s1)', -1], ['previsto', 'var(--s2)', 1]].forEach(function (s) {
-        var h = ph * r[s[0]] / max;
-        var x = s[2] < 0 ? cx - gap / 2 - bw : cx + gap / 2;
-        el('path', { d: barPath(x, mt + ph - h, bw, h), fill: s[1], 'class': 'bar' }, g);
+      var hit = el('rect', { x: ml + band * idx, y: mt, width: band, height: ph, fill: 'transparent', tabindex: 0 }, g);
+      S.forEach(function (s, j) {
+        var h = ph * (r[s.k] || 0) / max;
+        var x = cx - groupW / 2 + j * (bw + gap);
+        el('path', { d: barPath(x, mt + ph - h, bw, h), fill: s.c, 'class': 'bar' }, g);
       });
       if (idx % step === 0) {
-        var lt = el('text', { x: cx, y: H - 8, 'text-anchor': 'middle' }, svg); lt.textContent = fmtMes(r.mes);
+        var lt = el('text', { x: cx, y: H - 8, 'text-anchor': 'middle' }, svg);
+        lt.textContent = fmtMes(r.mes) + (r.mes > curMonth ? '*' : '');
       }
-      var hit = el('rect', { x: ml + band * idx, y: mt, width: band, height: ph, fill: 'transparent', tabindex: 0 }, g);
-      g.insertBefore(hit, g.firstChild);
       var show = function (ev) {
-        var pct = r.previsto > 0 ? ' (' + PCT.format(r.recebido / r.previsto) + ')' : '';
-        showTip(ev, fmtMes(r.mes), [
-          { label: 'Recebido', value: BRL.format(r.recebido) + pct, color: 'var(--s1)' },
-          { label: 'Previsto', value: BRL.format(r.previsto), color: 'var(--s2)' }
-        ]);
+        var rowsTip = S.map(function (s) { return { label: s.label, value: BRL.format(r[s.k] || 0), color: s.c }; });
+        if (regime === 'competencia' && r.faturado > 0) rowsTip.push({ label: 'Recebido do faturado', value: PCT.format(r.recebido / r.faturado) });
+        if (regime !== 'competencia' && r.previsto > 0) rowsTip.push({ label: 'Recebido ÷ previsto', value: PCT.format(r.recebido / r.previsto) });
+        showTip(ev, fmtMes(r.mes) + (r.mes > curMonth ? ' (projeção)' : ''), rowsTip);
       };
       g.addEventListener('pointermove', show);
       g.addEventListener('pointerleave', hideTip);
       hit.addEventListener('focus', function () {
-        var b = hit.getBoundingClientRect(); show({ clientX: b.left + b.width / 2, clientY: b.top + 20 });
+        var bb = hit.getBoundingClientRect(); show({ clientX: bb.left + bb.width / 2, clientY: bb.top + 20 });
       });
       hit.addEventListener('blur', hideTip);
     });
@@ -547,7 +607,9 @@
         var ic = v >= 70 ? '▲' : v < 40 ? '▼' : '●';
         return '<span class="badge ' + c + '"><span aria-hidden="true">' + ic + '</span><span class="score">' + v + '</span></span>';
       case 'cliente': return row.client_id ? '<a href="/clients/' + encodeURIComponent(row.client_id) + '">' + esc(v) + '</a>' : esc(v);
-      case 'fatura': return row.id ? '<a href="/invoices/' + encodeURIComponent(row.id) + '/edit">' + esc(v) + '</a>' : esc(v);
+      case 'fatura':
+        var iid = row.invoice_id !== undefined ? row.invoice_id : row.id;
+        return iid ? '<a href="/invoices/' + encodeURIComponent(iid) + '/edit">' + esc(v) + '</a>' : (v ? esc(v) : '<span style="color:var(--text-2)">sem fatura</span>');
       default: return esc(v);
     }
   }
@@ -627,6 +689,13 @@
     $(id).addEventListener('change', function () { $('preset').value = 'custom'; render(); });
   });
   $('cliente').addEventListener('change', render);
+  document.querySelectorAll('#regime button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      try { localStorage.setItem(REGIME_KEY, b.getAttribute('data-regime')); } catch (e) {}
+      paintRegime(); render();
+    });
+  });
+  paintRegime();
   $('reload').addEventListener('click', function () { load(false); });
   $('reload-full').addEventListener('click', function () { DATA = null; load(true); });
   document.querySelectorAll('[data-export]').forEach(function (b) {

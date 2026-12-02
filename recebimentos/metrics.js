@@ -141,37 +141,83 @@
     });
 
     // ---------- Recebimentos ----------
+    // Regime de caixa: o recebimento conta na data do pagamento.
+    // Regime de competência: conta no mês de emissão da fatura que ele quitou
+    // (pagamento sem fatura vinculada fica na data do pagamento).
+    var regime = opts.regime === 'competencia' ? 'competencia' : 'caixa';
+    var invById = {};
+    (data.invoices || []).forEach(function (i) { invById[i.id] = i; });
+
+    var entradas = [];
+    payments.forEach(function (p) {
+      var c = clientsById[p.client_id];
+      var base = {
+        pagamento: (p.date || '').slice(0, 10), numero: p.number || '', client_id: p.client_id,
+        cliente: c ? (c.display_name || c.name) : '—',
+        forma: PAYMENT_TYPES[String(p.type_id)] || (p.type_id ? 'Tipo ' + p.type_id : 'Não informado'),
+        pid: p.id
+      };
+      function push(ref, v, inv) {
+        if (Math.abs(v) <= 0.004) return;
+        entradas.push({
+          data: ref, pagamento: base.pagamento, numero: base.numero, client_id: base.client_id,
+          cliente: base.cliente, forma: base.forma, pid: base.pid,
+          fatura: inv ? inv.number : '', invoice_id: inv ? inv.id : '', valor: v
+        });
+      }
+      if (regime === 'caixa') { push(base.pagamento, payValue[p.id], null); return; }
+      var aplicado = 0;
+      (p.paymentables || []).forEach(function (pa) {
+        var inv = invById[pa.invoice_id];
+        if (!inv || (allowedInv && !allowedInv[inv.id])) return;
+        var v = (pa.amount || 0) - (pa.refunded || 0);
+        aplicado += v;
+        push((inv.date || base.pagamento).slice(0, 10), v, inv);
+      });
+      if (!allowedInv) push(base.pagamento, netPayment(p) - aplicado, null);
+    });
+
     var months = monthsBetween(start, end);
     var byMonth = {};
-    months.forEach(function (m) { byMonth[m] = { mes: m, recebido: 0, previsto: 0 }; });
+    months.forEach(function (m) { byMonth[m] = { mes: m, recebido: 0, previsto: 0, faturado: 0, emAberto: 0 }; });
     var byType = {};
-    var recebido = 0, qtdPagamentos = 0;
+    var recebido = 0, pagIds = {};
     var recebimentos = [];
 
-    payments.forEach(function (p) {
-      if (!inRange(p.date, start, end)) return;
-      var v = payValue[p.id];
-      recebido += v; qtdPagamentos++;
-      var mk = monthKey(p.date);
-      if (byMonth[mk]) byMonth[mk].recebido += v;
-      var t = PAYMENT_TYPES[String(p.type_id)] || (p.type_id ? 'Tipo ' + p.type_id : 'Não informado');
-      byType[t] = (byType[t] || 0) + v;
-      var c = clientsById[p.client_id];
+    entradas.forEach(function (e) {
+      if (!inRange(e.data, start, end)) return;
+      recebido += e.valor; pagIds[e.pid] = true;
+      var mk = monthKey(e.data);
+      if (byMonth[mk]) byMonth[mk].recebido += e.valor;
+      byType[e.forma] = (byType[e.forma] || 0) + e.valor;
       recebimentos.push({
-        data: p.date.slice(0, 10), numero: p.number || '',
-        cliente: c ? (c.display_name || c.name) : '—',
-        forma: t, valor: round2(v)
+        competencia: e.data, data: e.pagamento, numero: e.numero, fatura: e.fatura, invoice_id: e.invoice_id,
+        cliente: e.cliente, client_id: e.client_id, forma: e.forma, valor: round2(e.valor)
       });
     });
+    var qtdPagamentos = Object.keys(pagIds).length;
     recebimentos.sort(function (a, b) { return a.data < b.data ? 1 : -1; });
 
     var faturado = 0, qtdFaturas = 0;
     invoices.forEach(function (i) {
-      if (inRange(i.date, start, end)) { faturado += i.amount; qtdFaturas++; }
+      if (inRange(i.date, start, end)) {
+        faturado += i.amount; qtdFaturas++;
+        var fm = byMonth[monthKey(i.date)];
+        if (fm) { fm.faturado += i.amount; if (isOpen(i)) fm.emAberto += i.balance; }
+      }
       var due = dueOf(i);
       if (inRange(due, start, end) && byMonth[monthKey(due)]) {
         byMonth[monthKey(due)].previsto += i.amount;
       }
+    });
+
+    // Projeção de caixa: saldo em aberto a receber, pelo mês de vencimento (a partir de hoje).
+    var projecao = {};
+    invoices.forEach(function (i) {
+      if (!isOpen(i)) return;
+      var due = dueOf(i);
+      var mk = monthKey(due && due >= today ? due : today);
+      projecao[mk] = (projecao[mk] || 0) + i.balance;
     });
 
     // ---------- Inadimplência ----------
@@ -219,7 +265,8 @@
 
     invoices.forEach(function (i) {
       var due = dueStrict(i);
-      if (!inRange(due, start, end)) return;
+      // Caixa: faturas que venceram no período. Competência: faturas emitidas no período.
+      if (!due || !inRange(regime === 'competencia' ? i.date : due, start, end)) return;
       var dueN = dayNum(due);
       if (dueN < todayN) {
         vencPeriodoTotal += i.amount;
@@ -257,15 +304,15 @@
         if (at > 0) { r.vencido += i.balance; r.faturasVencidas++; r.maiorAtraso = Math.max(r.maiorAtraso, at); }
       }
       var due = dueStrict(i);
-      if (inRange(due, start, end) && i.status_id === INV_PAID && paidOn[i.id]) {
+      if (due && inRange(regime === 'competencia' ? i.date : due, start, end) && i.status_id === INV_PAID && paidOn[i.id]) {
         r = cli(i.client_id);
         var d = Math.max(0, dayNum(paidOn[i.id]) - dayNum(due));
         r.faturasPagas++; if (d === 0) r.pagasEmDia++;
         r.somaAtraso += d * i.amount; r.pesoAtraso += i.amount;
       }
     });
-    payments.forEach(function (p) {
-      if (inRange(p.date, start, end)) cli(p.client_id).recebido += payValue[p.id];
+    entradas.forEach(function (e) {
+      if (inRange(e.data, start, end)) cli(e.client_id).recebido += e.valor;
     });
 
     var lista = Object.keys(porCliente).map(function (k) { return porCliente[k]; })
@@ -318,8 +365,11 @@
         clientesInadimplentes: Object.keys(clientesInad).length,
         clientesAtivos: numClientesAtivos
       },
+      regime: regime,
       porMes: months.map(function (m) {
-        return { mes: m, recebido: round2(byMonth[m].recebido), previsto: round2(byMonth[m].previsto) };
+        var b = byMonth[m];
+        return { mes: m, recebido: round2(b.recebido), previsto: round2(b.previsto),
+          faturado: round2(b.faturado), emAberto: round2(b.emAberto), aReceber: round2(projecao[m] || 0) };
       }),
       porForma: tipos,
       aging: aging.map(function (a) { return { faixa: a.faixa, valor: round2(a.valor), qtd: a.qtd }; }),

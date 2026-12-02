@@ -81,6 +81,20 @@
   .chip .cnt { color: var(--text-2); font-size: 12px; }
   button.link { border: none; background: none; color: var(--text-2); text-decoration: underline; padding: 7px 4px; }
   button.link:hover { color: var(--text); background: none; }
+  .gauges { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .gauges > div { max-width: 230px; margin: 0 auto; width: 100%; }
+  .dn-row { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+  .dn-row svg { flex: none; }
+  .leg { list-style: none; margin: 0; padding: 0; flex: 1; min-width: 160px; display: grid; gap: 8px; font-size: 13px; }
+  .leg li { display: grid; grid-template-columns: auto 1fr auto auto; gap: 8px; align-items: center; }
+  .leg i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+  .leg b { font-weight: 600; } .leg em { font-style: normal; color: var(--text-2); min-width: 44px; text-align: right; }
+  .abc-viz { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); gap: 20px; align-items: center; margin-bottom: 12px; }
+  @media (max-width: 800px) { .abc-viz { grid-template-columns: 1fr; } .gauges { grid-template-columns: 1fr; } }
+  .k-sp { margin-top: 8px; }
+  svg .ax { fill: var(--text-2); font-size: 9px; } svg .dn-c { fill: var(--text); font-size: 17px; font-weight: 700; }
+  svg .dn-s { fill: var(--text-2); font-size: 8px; } svg .g-v { fill: var(--text); font-size: 18px; font-weight: 700; }
+  svg .g-l { fill: var(--text-2); font-size: 8.5px; } svg .lb { fill: var(--text-2); } svg .vl { fill: var(--text); font-weight: 600; }
   .delta { font-size: 12px; margin-top: 6px; display: inline-flex; gap: 4px; align-items: center; }
   .delta.good { color: var(--good); } .delta.bad { color: var(--critical); } .delta.flat { color: var(--text-2); }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -318,6 +332,14 @@
       <ul class="insights" id="resumo"></ul>
     </div>
 
+    <div class="card span-12">
+      <div class="card-head"><div>
+        <h2>Saúde da carteira</h2>
+        <p class="desc">Faixas: verde = saudável, amarelo = atenção, vermelho = risco.</p>
+      </div></div>
+      <div class="gauges" id="gauges"></div>
+    </div>
+
     <div class="card span-8">
       <div class="card-head"><div>
         <h2 id="mes-title">Fluxo de caixa por mês</h2>
@@ -334,12 +356,20 @@
       <div id="chart-forma"></div>
     </div>
 
+    <div class="card span-12">
+      <div class="card-head"><div>
+        <h2 id="mensal-title">Tabela mensal</h2>
+        <p class="desc">Os mesmos números do gráfico, mês a mês, com a quantidade de clientes faturados.</p>
+      </div><div class="actions"><button class="small" data-export="porMes">CSV</button></div></div>
+      <div class="table-wrap short" id="tbl-mensal"></div>
+    </div>
+
     <div class="card span-4">
       <div class="card-head"><div>
         <h2>Pontualidade dos pagamentos</h2>
         <p class="desc" id="pont-desc"></p>
       </div><div class="actions"><button class="small" data-export="distAtraso">CSV</button></div></div>
-      <div id="chart-pont"></div>
+      <div class="dn-row" id="pont-donut"></div>
     </div>
     <div class="card span-4">
       <div class="card-head"><div>
@@ -370,6 +400,10 @@
         <p class="desc">Classe A = clientes que somam os primeiros 80% do faturado; B = os 15% seguintes; C = os 5% finais.</p>
       </div><div class="actions"><button class="small" data-export="abc">CSV</button></div></div>
       <div class="minis" id="abc-resumo"></div>
+      <div class="abc-viz">
+        <div class="dn-row" id="abc-donut"></div>
+        <div><div class="legend"><span style="--c: var(--s1)">Faturado acumulado</span><span style="--c: var(--text-2)">Distribuição igual (referência)</span></div><div id="abc-curve"></div></div>
+      </div>
       <div class="table-wrap" id="tbl-abc"></div>
     </div>
 

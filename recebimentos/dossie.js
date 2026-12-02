@@ -135,7 +135,9 @@
     return '<svg viewBox="0 0 ' + size + ' ' + size + '" width="' + size + '" height="' + size + '" xmlns="http://www.w3.org/2000/svg">' + out + '</svg>';
   }
 
-  function gauge(T, value, W, label, goodHigh, thresholds) {
+  function gauge(T, value, W, label, goodHigh, thresholds, maxV) {
+    maxV = maxV || 1;
+    thresholds = [thresholds[0] / maxV, thresholds[1] / maxV];
     // Semicírculo 0–100% com faixas de referência e ponteiro
     var H = W * 0.62, cx = W / 2, cy = W * 0.52, ro = W * 0.42, ri = ro * 0.74, out = '';
     var bands = goodHigh
@@ -146,13 +148,15 @@
       out += '<path d="M' + pt(ro, b[0]) + 'A' + ro + ',' + ro + ' 0 0 1 ' + pt(ro, b[1]) + 'L' + pt(ri, b[1]) +
         'A' + ri + ',' + ri + ' 0 0 0 ' + pt(ri, b[0]) + 'Z" fill="' + b[2] + '" opacity="0.28"/>';
     });
-    var v = Math.max(0, Math.min(1, value || 0));
+    var v = Math.max(0, Math.min(1, (value || 0) / maxV));
     out += '<path d="M' + pt(ro, 0) + 'A' + ro + ',' + ro + ' 0 0 1 ' + pt(ro, Math.max(v, 0.001)) + 'L' + pt(ri, Math.max(v, 0.001)) +
       'A' + ri + ',' + ri + ' 0 0 0 ' + pt(ri, 0) + 'Z" fill="' + T.s1 + '"/>';
     out += '<line x1="' + cx + '" y1="' + cy + '" x2="' + pt(ri - 4, v).split(',')[0] + '" y2="' + pt(ri - 4, v).split(',')[1] + '" stroke="' + T.text + '" stroke-width="2" stroke-linecap="round"/>';
     out += '<circle cx="' + cx + '" cy="' + cy + '" r="3.5" fill="' + T.text + '"/>';
     out += txt(cx, cy + 18, value == null ? '—' : PCT.format(value), ' text-anchor="middle" class="g-v"');
     out += txt(cx, cy + 31, label, ' text-anchor="middle" class="g-l"');
+    out += txt(cx - (ro + ri) / 2, cy + 11, '0%', ' text-anchor="middle" class="ax"');
+    out += txt(cx + (ro + ri) / 2, cy + 11, (maxV < 1 ? '≥' : '') + PCT.format(maxV), ' text-anchor="middle" class="ax"');
     return '<svg viewBox="0 0 ' + W + ' ' + (H + 22) + '" width="100%" xmlns="http://www.w3.org/2000/svg">' + out + '</svg>';
   }
 
@@ -196,7 +200,8 @@
     [[fa, abc[Math.max(0, lastA - 1)].acumulado, 'A'], [fb, abc[Math.max(0, lastB - 1)].acumulado, 'B']].forEach(function (m) {
       if (!m[0]) return;
       out += '<circle cx="' + X(m[0]) + '" cy="' + Y(m[1]) + '" r="3" fill="' + T.s2 + '" stroke="' + T.bg + '" stroke-width="1"/>';
-      out += txt(X(m[0]) + 5, Y(m[1]) + 11, PCT.format(m[0]) + ' dos clientes = ' + PCT.format(m[1]), ' class="ax"');
+      var right = X(m[0]) > ml + pw * 0.6;
+      out += txt(X(m[0]) + (right ? -6 : 6), Y(m[1]) + (m[2] === 'A' ? 13 : -6), PCT.format(m[0]) + ' dos clientes = ' + PCT.format(m[1]) + ' do faturado', right ? ' class="ax" text-anchor="end"' : ' class="ax"');
     });
     return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" xmlns="http://www.w3.org/2000/svg">' + out + '</svg>';
   }
@@ -335,8 +340,8 @@
       '<p class="lead">Compensação considerada: ' + esc(o.compLabel) + '.</p>' +
       '<div class="cols3">' +
         '<div class="panel c">' + gauge(T, k.pctEmDia, 200, 'faturas pagas em dia', true, [0.6, 0.8]) + '</div>' +
-        '<div class="panel c">' + gauge(T, k.taxaInadimplencia, 200, 'inadimplência do período', false, [0.03, 0.08]) + '</div>' +
-        '<div class="panel c">' + gauge(T, k.taxaCarteira, 200, 'inadimplência da carteira', false, [0.05, 0.2]) + '</div>' +
+        '<div class="panel c">' + gauge(T, k.taxaInadimplencia, 200, 'inadimplência do período', false, [0.03, 0.08], 0.15) + '</div>' +
+        '<div class="panel c">' + gauge(T, k.taxaCarteira, 200, 'inadimplência da carteira', false, [0.05, 0.2], 0.5) + '</div>' +
       '</div>' +
       '<div class="cols"><div class="panel"><h3 class="ph">Distribuição dos atrasos (faturas quitadas)</h3><div class="dn-row">' +
         donut(T, R.distAtraso.map(function (d, i) { return { value: d.qtd, color: distCols[i] }; }), 120, String(totPag), 'faturas') +
@@ -724,5 +729,6 @@
     w.document.close();
   }
 
-  root.Dossie = { open: open, download: download, build: build, simple: simple };
+  root.Dossie = { open: open, download: download, build: build, simple: simple, THEMES: THEMES,
+    charts: { gauge: gauge, donut: donut, concentracao: concentracao, sparkline: sparkline } };
 })(this);

@@ -40,7 +40,10 @@
       inv.status_id !== INV_CANCELLED && inv.status_id !== INV_REVERSED;
   }
 
+  // Vencimento previsto (para "previsto por mês"): sem vencimento, usa a emissão.
   function dueOf(inv) { return (inv.due_date || inv.date || '').slice(0, 10); }
+  // Vencimento real: faturas sem vencimento nunca ficam vencidas (mesma regra do Invoice Ninja).
+  function dueStrict(inv) { return (inv.due_date || '').slice(0, 10); }
 
   function isOpen(inv) {
     return isValidInvoice(inv) &&
@@ -156,7 +159,7 @@
     invoices.forEach(function (i) {
       if (!isOpen(i)) return;
       emAberto += i.balance;
-      var dueN = dayNum(dueOf(i));
+      var dueN = dayNum(dueStrict(i));
       var atraso = dueN === null ? 0 : todayN - dueN;
       if (atraso > 0) {
         vencido += i.balance;
@@ -169,7 +172,7 @@
         var c = clientsById[i.client_id];
         vencidas.push({
           cliente: c ? (c.display_name || c.name) : '—', client_id: i.client_id,
-          numero: i.number, emissao: (i.date || '').slice(0, 10), vencimento: dueOf(i),
+          numero: i.number, emissao: (i.date || '').slice(0, 10), vencimento: dueStrict(i),
           dias: atraso, valor: round2(i.amount), saldo: round2(i.balance), id: i.id
         });
       } else {
@@ -185,7 +188,7 @@
     var pagasPeriodo = 0, pagasEmDia = 0, atrasoPond = 0, pesoAtraso = 0;
 
     invoices.forEach(function (i) {
-      var due = dueOf(i);
+      var due = dueStrict(i);
       if (!inRange(due, start, end)) return;
       var dueN = dayNum(due);
       if (dueN < todayN) {
@@ -219,11 +222,11 @@
       if (isOpen(i)) {
         r = cli(i.client_id);
         r.emAberto += i.balance;
-        var dueN = dayNum(dueOf(i));
+        var dueN = dayNum(dueStrict(i));
         var at = dueN === null ? 0 : todayN - dueN;
         if (at > 0) { r.vencido += i.balance; r.faturasVencidas++; r.maiorAtraso = Math.max(r.maiorAtraso, at); }
       }
-      var due = dueOf(i);
+      var due = dueStrict(i);
       if (inRange(due, start, end) && i.status_id === INV_PAID && paidOn[i.id]) {
         r = cli(i.client_id);
         var d = Math.max(0, dayNum(paidOn[i.id]) - dayNum(due));

@@ -151,7 +151,7 @@
     var tiles = [
       ['Recebido no período', BRL.format(k.recebido), k.qtdPagamentos + ' pagamentos · ticket médio ' + BRL.format(k.ticketMedio)],
       ['Faturado no período', BRL.format(k.faturado), k.qtdFaturas + ' faturas emitidas'],
-      ['Em aberto hoje', BRL.format(k.emAberto), BRL.format(k.aVencer) + ' a vencer'],
+      ['Em aberto hoje', BRL.format(k.emAberto), BRL.format(k.aVencer) + ' a vencer ou sem vencimento'],
       ['Vencido hoje', BRL.format(k.vencido), k.clientesInadimplentes + ' cliente(s) inadimplente(s)', k.vencido > 0],
       ['Inadimplência do período', PCT.format(k.taxaInadimplencia), BRL.format(k.vencPeriodoAberto) + ' de ' + BRL.format(k.vencPeriodoTotal) + ' vencidos', k.taxaInadimplencia > 0.05],
       ['Inadimplência da carteira', PCT.format(k.taxaCarteira), 'vencido ÷ total em aberto', k.taxaCarteira > 0.2],

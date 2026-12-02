@@ -61,7 +61,7 @@
   var obs = new MutationObserver(function () {
     if (scheduled) return;
     scheduled = true;
-    requestAnimationFrame(function () { scheduled = false; inject(); });
+    setTimeout(function () { scheduled = false; inject(); }, 50);
   });
 
   function start() {

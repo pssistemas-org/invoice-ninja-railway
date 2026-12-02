@@ -347,6 +347,26 @@
       return '<div class="kpi"><div class="lbl">' + esc(t[0]) + '</div><div class="val' + (t[3] ? ' bad' : '') + '">' +
         esc(t[1]) + '</div><div class="sub">' + esc(t[2]) + '</div></div>';
     }).join('');
+    fitValues();
+  }
+
+  // Garante que o número caiba no quadro: reduz a fonte até não transbordar.
+  function fitValues() {
+    var els = Array.prototype.slice.call(document.querySelectorAll('.kpi .val'));
+    var min = Infinity;
+    els.forEach(function (el) {
+      el.style.fontSize = '';
+      var size = parseFloat(getComputedStyle(el).fontSize);
+      var guard = 0;
+      while (el.scrollWidth > el.clientWidth + 0.5 && size > 11 && guard++ < 40) {
+        size -= 0.5;
+        el.style.fontSize = size + 'px';
+      }
+      min = Math.min(min, size);
+      el.title = el.textContent;
+    });
+    // mesmo tamanho em todos os quadros, para ficar uniforme
+    if (isFinite(min)) els.forEach(function (el) { el.style.fontSize = min + 'px'; });
   }
 
   // ---------- Tooltip ----------
@@ -617,7 +637,6 @@
     clearTimeout(rt);
     rt = setTimeout(function () {
       if (!RESULT) return;
-      chartMes(RESULT.porMes);
       render();
     }, 150);
   });

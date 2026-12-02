@@ -237,6 +237,13 @@
   }
   function pct(v) { return v == null ? '—' : PCT.format(v); }
 
+  // Reduz a fonte dos números até caberem no quadro (roda também no Chrome do servidor)
+  var FIT = '<script>(function(){function fit(){document.querySelectorAll(".k-v,.mini b,.cv-hv").forEach(function(e){e.style.fontSize="";' +
+    'var s=parseFloat(getComputedStyle(e).fontSize),g=0;while(e.scrollWidth>e.clientWidth+0.5&&s>7&&g++<60){s-=0.5;e.style.fontSize=s+"px"}})}' +
+    'fit();if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fit);})();<\/script>';
+
+  function nm(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+
   // ---------------- Montagem ----------------
   function build(o) {
     var T = THEMES[o.theme] || THEMES.light;
@@ -341,7 +348,7 @@
         '<p class="note">' + BRL.format(k.vencido) + ' vencidos em ' + k.clientesInadimplentes + ' clientes.</p></div></div>' +
       '<div class="panel"><h3 class="ph">Atrasadores recorrentes</h3><p class="note">3 ou mais faturas pagas no período e menos da metade em dia.</p>' +
         table([
-          { t: 'Cliente', f: function (r) { return esc(r.cliente); } },
+          { t: 'Cliente', f: function (r) { return esc(nm(r.cliente, 34)); } },
           { t: 'Faturas pagas', num: true, f: function (r) { return String(r.faturasPagas); } },
           { t: 'Pagas em dia', num: true, f: function (r) { return pct(r.pontualidade); } },
           { t: 'Atraso médio', num: true, f: function (r) { return NUM1.format(r.atrasoMedio) + ' d'; } },
@@ -363,7 +370,7 @@
           concentracao(T, R.abc, 440, 200) + '</div></div>' +
         '<div class="panel"><h3 class="ph">Ranking de faturamento</h3>' + table([
           { t: '#', num: true, w: '6%', f: function (r) { return String(r.posicao); } },
-          { t: 'Cliente', f: function (r) { return esc(r.cliente); } },
+          { t: 'Cliente', f: function (r) { return esc(nm(r.cliente, 34)); } },
           { t: 'Classe', f: function (r) { return '<span class="cl cl' + r.classe + '">' + r.classe + '</span>'; } },
           { t: 'Faturado', num: true, f: function (r) { return BRL.format(r.faturado); } },
           { t: 'Part.', num: true, f: function (r) { return PCT.format(r.participacao); } },
@@ -378,30 +385,33 @@
         '<h2 class="sec">Clientes</h2>' +
         '<div class="minis">' +
           '<div class="mini"><span>Clientes faturados</span><b>' + base + '</b><em>anterior: ' + pk.clientesFaturados + '</em></div>' +
-          '<div class="mini"><span>Novos ou reativados</span><b>' + R.novos.length + '</b><em>' + BRL.format(novoV) + '</em></div>' +
-          '<div class="mini"><span>Sem faturamento agora</span><b>' + R.perdidos.length + '</b><em>' + BRL.format(perdV) + ' no anterior</em></div>' +
+          (pk.clientesFaturados > 0
+            ? '<div class="mini"><span>Novos ou reativados</span><b>' + R.novos.length + '</b><em>' + BRL.format(novoV) + '</em></div>' +
+              '<div class="mini"><span>Sem faturamento agora</span><b>' + R.perdidos.length + '</b><em>' + BRL.format(perdV) + ' no anterior</em></div>'
+            : '<div class="mini"><span>Novos ou reativados</span><b>—</b><em>sem dados no período anterior</em></div>' +
+              '<div class="mini"><span>Sem faturamento agora</span><b>—</b><em>sem dados no período anterior</em></div>') +
           '<div class="mini"><span>Faturamento médio por cliente</span><b>' + BRL.format(k.ticketCliente) + '</b><em>anterior: ' + BRL.format(pk.ticketCliente) + '</em></div>' +
         '</div>' +
         '<div class="cols"><div class="panel"><h3 class="ph">Melhores clientes</h3>' + table([
-          { t: 'Cliente', f: function (r) { return esc(r.cliente); } },
+          { t: 'Cliente', f: function (r) { return esc(nm(r.cliente, 34)); } },
           { t: 'Nota', num: true, f: function (r) { return scoreBadge(r.score); } },
           { t: 'Recebido', num: true, f: function (r) { return BRL.format(r.recebido); } },
           { t: 'Em dia', num: true, f: function (r) { return pct(r.pontualidade); } }
         ], R.melhores.slice(0, 10)) + '</div>' +
         '<div class="panel"><h3 class="ph">Piores clientes</h3>' + table([
-          { t: 'Cliente', f: function (r) { return esc(r.cliente); } },
+          { t: 'Cliente', f: function (r) { return esc(nm(r.cliente, 34)); } },
           { t: 'Nota', num: true, f: function (r) { return scoreBadge(r.score); } },
           { t: 'Vencido', num: true, f: function (r) { return BRL.format(r.vencido); } },
           { t: 'Maior atraso', num: true, f: function (r) { return r.maiorAtraso + ' d'; } }
         ], R.piores.slice(0, 10)) + '</div></div>' +
-        '<div class="cols"><div class="panel"><h3 class="ph">Novos ou reativados</h3>' + table([
-          { t: 'Cliente', f: function (r) { return esc(r.cliente); } },
+        (pk.clientesFaturados > 0 ? '<div class="cols"><div class="panel"><h3 class="ph">Novos ou reativados</h3>' + table([
+          { t: 'Cliente', f: function (r) { return esc(nm(r.cliente, 34)); } },
           { t: 'Faturado', num: true, f: function (r) { return BRL.format(r.faturado); } }
         ], R.novos.slice(0, 8), { empty: 'Nenhum.' }) + '</div>' +
         '<div class="panel"><h3 class="ph">Faturaram antes e não neste período</h3>' + table([
-          { t: 'Cliente', f: function (r) { return esc(r.cliente); } },
+          { t: 'Cliente', f: function (r) { return esc(nm(r.cliente, 34)); } },
           { t: 'Faturado antes', num: true, f: function (r) { return BRL.format(r.faturadoAnterior); } }
-        ], R.perdidos.slice(0, 8), { empty: 'Nenhum.' }) + '</div></div>' });
+        ], R.perdidos.slice(0, 8), { empty: 'Nenhum.' }) + '</div></div>' : '<p class="note">Não há faturamento no período anterior (' + esc(fmtDate(P.range[0]) + ' a ' + fmtDate(P.range[1])) + ') para comparar novos e perdidos.</p>') });
     }
 
     // 6. Faturas vencidas (paginado)
@@ -415,7 +425,7 @@
     }
     if (o.sections.vencidas !== false) {
       chunked('Faturas vencidas em aberto', R.vencidas.length + ' faturas, ' + BRL.format(k.vencido) + ' no total, da mais antiga para a mais recente.', [
-        { t: 'Cliente', f: function (r) { return esc(r.cliente); } },
+        { t: 'Cliente', f: function (r) { return esc(nm(r.cliente, 34)); } },
         { t: 'Fatura', f: function (r) { return esc(r.numero); } },
         { t: 'Vencimento', f: function (r) { return fmtDate(r.vencimento); } },
         { t: 'Atraso', num: true, f: function (r) { return '<span class="bd ' + (r.dias > 60 ? 'bad' : r.dias > 30 ? 'mid' : 'n') + '">' + r.dias + ' d</span>'; } },
@@ -426,7 +436,7 @@
       chunked(comp ? 'Recebimentos das faturas do período' : 'Recebimentos do período', R.recebimentos.length + ' lançamentos, ' + BRL.format(k.recebido) + '.', [
         { t: comp ? 'Pago em' : 'Data', f: function (r) { return fmtDate(r.data); } },
         { t: comp ? 'Fatura' : 'Pagamento', f: function (r) { return esc(comp ? (r.fatura || '—') : r.numero); } },
-        { t: 'Cliente', f: function (r) { return esc(r.cliente); } },
+        { t: 'Cliente', f: function (r) { return esc(nm(r.cliente, 34)); } },
         { t: 'Forma', f: function (r) { return esc(r.forma); } },
         { t: 'Valor', num: true, f: function (r) { return BRL.format(r.valor); } }
       ], R.recebimentos, 30);
@@ -457,7 +467,7 @@
       '@page{size:A4;margin:0}' +
       '*{box-sizing:border-box}' +
       'html,body{margin:0;padding:0}' +
-      'body{font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:' + T.text + ';background:#6b7280;font-feature-settings:"tnum" 1;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+      'body{font-family:Inter,"Helvetica Neue",Arial,"Liberation Sans",sans-serif;color:' + T.text + ';background:#6b7280;font-feature-settings:"tnum" 1;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
       '.bar{position:sticky;top:0;z-index:9;display:flex;gap:12px;align-items:center;justify-content:center;padding:10px;background:#111827;color:#fff;font-size:13px}' +
       '.bar button{font:inherit;font-weight:600;background:#fff;color:#111;border:0;border-radius:6px;padding:8px 14px;cursor:pointer}' +
       '.wrap{padding:16px 0}' +
@@ -475,17 +485,17 @@
       '.ph{font-size:9.5pt;font-weight:600;margin:0 0 3mm}' +
       '.panel{background:' + T.panel + ';border:1px solid ' + T.border + ';border-radius:8px;padding:4mm;margin-bottom:4mm;break-inside:avoid}' +
       '.panel.c{display:flex;justify-content:center;padding:3mm}' +
-      '.cols{display:grid;grid-template-columns:1fr 1fr;gap:4mm}.cols>.panel{margin-bottom:4mm;min-width:0}' +
-      '.cols.ab{grid-template-columns:0.85fr 1.15fr}' +
-      '.cols3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4mm}' +
+      '.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:4mm}.cols>.panel{margin-bottom:4mm;min-width:0}' +
+      '.cols.ab{grid-template-columns:minmax(0,0.85fr) minmax(0,1.15fr)}' +
+      '.cols3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4mm}' +
       '.ins{list-style:none;margin:0;padding:0;display:grid;gap:2.2mm}' +
       '.ins li{display:flex;gap:3mm;align-items:flex-start;background:' + T.panel + ';border:1px solid ' + T.border + ';border-radius:7px;padding:2.6mm 3mm;font-size:9pt;line-height:1.5}' +
       '.ins .ic{flex:none;width:16px;height:16px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:8pt;font-weight:700;color:#fff;margin-top:1px}' +
       '.ins .ok .ic,.ins li.ok .ic{background:' + T.good + '}.ins li.mid .ic{background:' + T.warn + ';color:#111}.ins li.bad .ic{background:' + T.bad + '}.ins li.info .ic{background:' + T.info + '}' +
-      '.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:3mm}' +
+      '.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3mm}' +
       '.kpi{background:' + T.panel + ';border:1px solid ' + T.border + ';border-radius:8px;padding:3mm 3.2mm;min-width:0;display:flex;flex-direction:column}' +
       '.k-l{font-size:7.5pt;color:' + T.text2 + '}' +
-      '.k-v{font-size:13pt;font-weight:700;margin-top:1.2mm;white-space:nowrap;letter-spacing:-.01em}' +
+      '.k-v{font-size:13pt;font-weight:700;margin-top:1.2mm;white-space:nowrap;overflow:hidden;letter-spacing:-.01em}' +
       '.k-v.bad{color:' + T.bad + '}' +
       '.k-s{font-size:7pt;color:' + T.text2 + ';margin-top:.8mm;line-height:1.35}' +
       '.k-d{margin-top:1.2mm}.k-sp{margin-top:auto;padding-top:2mm}' +
@@ -503,17 +513,17 @@
       '.leg b{font-weight:600}.leg em{font-style:normal;color:' + T.text2 + ';min-width:10mm;text-align:right}' +
       '.tb{width:100%;border-collapse:collapse;font-size:8pt}' +
       '.tb th{text-align:left;font-weight:500;color:' + T.text2 + ';padding:1.6mm 1.8mm;border-bottom:1px solid ' + T.axis + '}' +
-      '.tb td{padding:1.6mm 1.8mm;border-bottom:1px solid ' + T.grid + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:60mm}' +
-      '.tb .n{text-align:right}.tb .empty{text-align:center;color:' + T.text2 + ';padding:5mm}' +
+      '.tb td{padding:1.6mm 1.8mm;border-bottom:1px solid ' + T.grid + ';overflow-wrap:anywhere}' +
+      '.tb .n{text-align:right;white-space:nowrap}.tb th.n{white-space:normal}.tb .empty{text-align:center;color:' + T.text2 + ';padding:5mm}' +
       '.bd{display:inline-block;padding:.3mm 2mm;border-radius:99px;background:' + T.panel2 + ';font-weight:600;font-size:7.5pt}' +
       '.bd.ok{color:' + T.goodText + '}.bd.bad{color:' + T.bad + '}.bd.mid{color:' + (o.theme === 'dark' ? T.warn : '#9a6700') + '}' +
       '.cl{display:inline-block;width:5mm;text-align:center;border-radius:3px;font-weight:700;font-size:7.5pt}' +
       '.clA{background:' + T.s1 + ';color:#fff}.clB{background:' + T.ord[0] + ';color:#0b0b0b}.clC{background:' + T.panel2 + ';color:' + T.text + '}' +
       '.note{font-size:8pt;color:' + T.text2 + ';margin:2mm 0 0}' +
       '.empty{color:' + T.text2 + ';font-size:9pt}' +
-      '.minis{display:grid;grid-template-columns:repeat(4,1fr);gap:3mm;margin-bottom:4mm}' +
+      '.minis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3mm;margin-bottom:4mm}' +
       '.mini{background:' + T.panel + ';border:1px solid ' + T.border + ';border-radius:8px;padding:3mm;display:flex;flex-direction:column;gap:1mm;min-width:0}' +
-      '.mini span{font-size:7.5pt;color:' + T.text2 + '}.mini b{font-size:13pt;white-space:nowrap}.mini em{font-style:normal;font-size:7.5pt;color:' + T.text2 + '}' +
+      '.mini span{font-size:7.5pt;color:' + T.text2 + '}.mini b{display:block;font-size:13pt;white-space:nowrap;overflow:hidden}.mini em{font-style:normal;font-size:7.5pt;color:' + T.text2 + '}' +
       '.meth p{font-size:9pt;line-height:1.6;margin:0 0 3mm;color:' + T.text + '}.meth b{font-weight:600}' +
       // capa
       '.cover{background:' + T.coverBg + ';color:' + T.coverText + '}' +
@@ -524,7 +534,7 @@
       '.cv-main h1{font-size:38pt;line-height:1.05;letter-spacing:-.02em;margin:0;font-weight:700}' +
       '.cv-per{font-size:13pt;color:' + T.coverText2 + ';margin:6mm 0 0}' +
       '.cv-hero{position:relative;display:grid;grid-template-columns:repeat(3,1fr);gap:5mm;margin-top:18mm;padding-top:7mm;border-top:1px solid rgba(' + T.coverLine + ',.15)}' +
-      '.cv-hl{font-size:8.5pt;color:' + T.coverText2 + '}.cv-hv{font-size:17pt;font-weight:700;margin-top:2mm;white-space:nowrap}' +
+      '.cv-hl{font-size:8.5pt;color:' + T.coverText2 + '}.cv-hv{font-size:17pt;font-weight:700;margin-top:2mm;white-space:nowrap;overflow:hidden}.cv-hero>div{min-width:0}' +
       '.cv-params{position:relative;margin-top:auto;display:grid;grid-template-columns:1fr 1fr;gap:3mm 8mm;font-size:8.5pt}' +
       '.cv-params span{display:block;color:' + T.coverText2 + ';margin-bottom:.8mm}.cv-params b{font-weight:500}';
 
@@ -532,7 +542,7 @@
     return '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
       '<title>' + esc(title) + '</title><link rel="stylesheet" href="' + location.origin + '/rsms/inter.css"><style>' + css + '</style></head><body>' +
       (o.server ? '' : '<div class="bar"><span>Dossiê pronto (' + N + ' páginas). Na janela de impressão, escolha <b>Salvar como PDF</b>, papel A4 e margens nenhuma, com gráficos de fundo ativados.</span><button onclick="window.print()">Salvar como PDF</button></div>') +
-      '<div class="wrap">' + body + '</div>' + (o.server ? '' :
+      '<div class="wrap">' + body + '</div>' + FIT + (o.server ? '' :
       '<script>(function(){function fit(){var w=window.innerWidth,p=794;document.querySelector(".wrap").style.zoom=w<p+20?((w-12)/p):"";}fit();addEventListener("resize",fit);' +
       'addEventListener("beforeprint",function(){document.querySelector(".wrap").style.zoom="";});addEventListener("afterprint",fit);' +
       'var go=function(){setTimeout(function(){try{window.print()}catch(e){}},350)};if(document.fonts&&document.fonts.ready)document.fonts.ready.then(go);else go();})();<\/script>') +
@@ -600,7 +610,7 @@
       titulo = 'Faturas vencidas em aberto';
       html += '<p class="s-l">' + R.vencidas.length + ' faturas · ' + money(k.vencido) + ' · ' + k.clientesInadimplentes + ' clientes · compensação: ' + esc(o.compLabel) + '</p>';
       html += table([
-        { t: 'Cliente', f: function (r) { return esc(r.cliente); } },
+        { t: 'Cliente', f: function (r) { return esc(nm(r.cliente, 34)); } },
         { t: 'Fatura', f: function (r) { return esc(r.numero); } },
         { t: 'Emissão', f: function (r) { return fmtDate(r.emissao); } },
         { t: 'Vencimento', f: function (r) { return fmtDate(r.vencimento); } },
@@ -615,14 +625,14 @@
         { t: comp ? 'Pago em' : 'Data', f: function (r) { return fmtDate(r.data); } }
       ].concat(comp ? [{ t: 'Emissão', f: function (r) { return fmtDate(r.competencia); } }, { t: 'Fatura', f: function (r) { return esc(r.fatura || '—'); } }]
                     : [{ t: 'Pagamento', f: function (r) { return esc(r.numero); } }]).concat([
-        { t: 'Cliente', f: function (r) { return esc(r.cliente); } },
+        { t: 'Cliente', f: function (r) { return esc(nm(r.cliente, 34)); } },
         { t: 'Forma', f: function (r) { return esc(r.forma); } },
         { t: 'Valor', num: true, f: function (r) { return money(r.valor); } }
       ]), R.recebimentos);
     } else if (kind === 'ranking') {
       titulo = 'Ranking de clientes';
       html += table([
-        { t: 'Cliente', f: function (r) { return esc(r.cliente); } },
+        { t: 'Cliente', f: function (r) { return esc(nm(r.cliente, 34)); } },
         { t: 'Nota', num: true, f: function (r) { return String(r.score); } },
         { t: 'Faturado', num: true, f: function (r) { return money(r.faturado); } },
         { t: 'Recebido', num: true, f: function (r) { return money(r.recebido); } },
@@ -636,7 +646,7 @@
       html += '<p class="s-l">' + R.abcResumo.map(function (c) { return 'Classe ' + c.classe + ': ' + c.clientes + ' clientes (' + PCT.format(c.participacao) + ')'; }).join(' · ') + '</p>';
       html += table([
         { t: '#', num: true, f: function (r) { return String(r.posicao); } },
-        { t: 'Cliente', f: function (r) { return esc(r.cliente); } },
+        { t: 'Cliente', f: function (r) { return esc(nm(r.cliente, 34)); } },
         { t: 'Classe', f: function (r) { return r.classe; } },
         { t: 'Faturado', num: true, f: function (r) { return money(r.faturado); } },
         { t: 'Part.', num: true, f: function (r) { return PCT.format(r.participacao); } },
@@ -648,7 +658,7 @@
 
     var params = 'Período ' + periodo + ' · ' + (comp ? 'competência' : 'caixa') + ' · prefixos: ' + o.prefixes + ' · ' + o.cliente;
     var css = '@page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0}html{background:' + T.bg + '}' +
-      'body{font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;background:' + T.bg + ';color:' + T.text + ';font-size:9pt;font-feature-settings:"tnum" 1;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+      'body{font-family:Inter,"Helvetica Neue",Arial,"Liberation Sans",sans-serif;background:' + T.bg + ';color:' + T.text + ';font-size:9pt;font-feature-settings:"tnum" 1;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
       '.bar{position:sticky;top:0;z-index:9;display:flex;gap:12px;align-items:center;justify-content:center;padding:10px;background:#111827;color:#fff;font-size:13px}' +
       '.bar button{font:inherit;font-weight:600;background:#fff;color:#111;border:0;border-radius:6px;padding:8px 14px;cursor:pointer}' +
       '@media print{.bar{display:none}}' +
@@ -659,7 +669,7 @@
       '.rf{display:flex;justify-content:space-between;font-size:7.5pt;color:' + T.text3 + '}' +
       'h1{font-size:16pt;margin:5mm 0 1mm;letter-spacing:-.01em}.s-p{color:' + T.text2 + ';margin:0 0 5mm;font-size:8.5pt}' +
       '.s-h{font-size:10.5pt;margin:6mm 0 2mm}.s-l{color:' + T.text2 + ';margin:0 0 3mm}' +
-      '.tb{width:100%;border-collapse:collapse;font-size:8.3pt}.tb thead{display:table-header-group}.tb tr{break-inside:avoid}' +
+      '.tb{width:100%;border-collapse:collapse;font-size:8.3pt}.tb td{overflow-wrap:anywhere}.tb td.n{white-space:nowrap}.tb thead{display:table-header-group}.tb tr{break-inside:avoid}' +
       '.tb th{text-align:left;font-weight:600;color:' + T.text2 + ';padding:1.5mm 1.8mm;border-bottom:1px solid ' + T.axis + ';background:' + T.panel + '}' +
       '.tb td{padding:1.4mm 1.8mm;border-bottom:1px solid ' + T.grid + '}' +
       '.tb .n{text-align:right;white-space:nowrap}.tb .empty{text-align:center;color:' + T.text2 + ';padding:5mm}';

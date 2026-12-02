@@ -65,8 +65,54 @@ if ($html === '' || stripos($html, '<html') === false) {
 $filename = preg_replace('/[^A-Za-z0-9._-]+/', '-', (string) ($body['filename'] ?? 'relatorio'));
 $filename = trim($filename, '-') ?: 'relatorio';
 
-// Fonte local (não depende da internet)
-$html = preg_replace('#https?://[^"\']+/rsms/inter\.css#', $local . '/rsms/inter.css', $html);
+// Fonte Inter embutida no HTML (o Chrome não carrega fonte de outra origem a partir de file://)
+function local_get(string $url, string $host): ?string
+{
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15, CURLOPT_HTTPHEADER => ['Host: ' . $host, 'X-Forwarded-Proto: https']]);
+    $b = curl_exec($ch);
+    $st = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    return ($b !== false && $st === 200) ? (string) $b : null;
+}
+function inter_css(string $local, string $host): string
+{
+    $cache = sys_get_temp_dir() . '/rec-inter-font.css';
+    if (is_file($cache) && filesize($cache) > 1000 && filemtime($cache) > time() - 86400 * 7) {
+        return (string) file_get_contents($cache);
+    }
+    $css = local_get($local . '/rsms/inter.css', $host);
+    if ($css === null) return '';
+    $out = '';
+    $var = null;
+    if (preg_match_all('/@font-face\s*{[^}]*}/i', $css, $m)) {
+        foreach ($m[0] as $face) {
+            if ($var === null && preg_match("/font-family:\s*['\"]?(Inter var|InterVariable)['\"]?/i", $face)
+                && !preg_match('/font-style:\s*italic/i', $face)
+                && preg_match('/url\(\s*[\'"]?([^\'")]+\.woff2[^\'")]*)[\'"]?\s*\)/i', $face, $vu)) {
+                $var = $vu[1];
+            }
+            if (!preg_match("/font-family:\s*['\"]?Inter['\"]?\s*;/i", $face)) continue;   // só a família "Inter"
+            if (preg_match('/font-style:\s*italic/i', $face)) continue;
+            if (!preg_match('/font-weight:\s*(\d+)/i', $face, $w) || !in_array((int) $w[1], [400, 500, 600, 700], true)) continue;
+            if (!preg_match('/url\(\s*[\'"]?([^\'")]+\.woff2[^\'")]*)[\'"]?\s*\)/i', $face, $u)) continue;
+            $font = local_get($local . '/rsms/' . ltrim($u[1], './'), $host);
+            if ($font === null) continue;
+            $out .= "@font-face{font-family:'Inter';font-style:normal;font-weight:" . (int) $w[1] .
+                ";src:url(data:font/woff2;base64," . base64_encode($font) . ") format('woff2');}\n";
+        }
+    }
+    if ($out === '' && $var !== null) {
+        $font = local_get($local . '/rsms/' . ltrim($var, './'), $host);
+        if ($font !== null) {
+            $out = "@font-face{font-family:'Inter';font-style:normal;font-weight:100 900;src:url(data:font/woff2;base64," . base64_encode($font) . ") format('woff2');}\n";
+        }
+    }
+    if ($out !== '') @file_put_contents($cache, $out);
+    return $out;
+}
+$fontCss = inter_css($local, $host);
+$html = preg_replace('#<link[^>]+/rsms/inter\.css[^>]*>#', $fontCss !== '' ? '<style>' . $fontCss . '</style>' : '', $html);
 
 // 3) Chrome headless -> PDF
 $chrome = null;

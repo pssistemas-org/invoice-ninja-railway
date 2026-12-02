@@ -397,6 +397,7 @@
     RESULT.novos = RESULT.clientesFaturadosIds.filter(function (id) { return !prev[id]; }).map(function (id) {
       return { client_id: id, cliente: RESULT.nomes[id] || '—', faturado: RESULT.faturadoPorCliente[id] };
     }).sort(function (a, b) { return b.faturado - a.faturado; });
+    if (!PREV.kpis.clientesFaturados) RESULT.novos = [];
     RESULT.perdidos = PREV.clientesFaturadosIds.filter(function (id) { return !cur[id]; }).map(function (id) {
       return { client_id: id, cliente: PREV.nomes[id] || '—', faturadoAnterior: PREV.faturadoPorCliente[id] };
     }).sort(function (a, b) { return b.faturadoAnterior - a.faturadoAnterior; });
@@ -525,8 +526,8 @@
     var novoValor = RESULT.novos.reduce(function (s2, r) { return s2 + r.faturado; }, 0);
     $('base-resumo').innerHTML = [
       ['Clientes faturados', String(k.clientesFaturados), 'anterior: ' + PREV.kpis.clientesFaturados],
-      ['Novos ou reativados', String(RESULT.novos.length), BRL.format(novoValor)],
-      ['Sem faturamento agora', String(RESULT.perdidos.length), BRL.format(perdidoValor) + ' no anterior'],
+      PREV.kpis.clientesFaturados > 0 ? ['Novos ou reativados', String(RESULT.novos.length), BRL.format(novoValor)] : ['Novos ou reativados', '—', 'sem dados no período anterior'],
+      PREV.kpis.clientesFaturados > 0 ? ['Sem faturamento agora', String(RESULT.perdidos.length), BRL.format(perdidoValor) + ' no anterior'] : ['Sem faturamento agora', '—', 'sem dados no período anterior'],
       ['Faturamento médio por cliente', BRL.format(k.ticketCliente), 'anterior: ' + BRL.format(PREV.kpis.ticketCliente)]
     ].map(function (t) {
       return '<div class="mini"><div class="lbl">' + esc(t[0]) + '</div><div class="mv">' + esc(t[1]) + '</div><div class="sub">' + esc(t[2]) + '</div></div>';

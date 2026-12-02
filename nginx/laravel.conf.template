@@ -1,0 +1,62 @@
+# Invoice Ninja + Laravel — single-container nginx proxying to local php-fpm.
+# ${PORT} is rendered at container start by entrypoint.sh.
+server {
+    listen ${PORT} default_server;
+    server_name _;
+    root /var/www/html/public;
+
+    add_header X-Frame-Options "SAMEORIGIN";
+    add_header X-Content-Type-Options "nosniff";
+
+    index index.php;
+    charset utf-8;
+
+    # Upload + body size — Invoice Ninja accepts large logo / attachment uploads.
+    client_max_body_size 50M;
+    client_body_buffer_size 10M;
+
+    # FastCGI tuning for Laravel + Chrome PDF generation (long requests).
+    fastcgi_buffers 32 16K;
+    fastcgi_read_timeout 300s;
+
+    # Compress text assets in addition to nginx defaults.
+    gzip_types text/plain text/css application/json application/javascript text/javascript application/xml application/xml+rss image/svg+xml;
+
+    # Tela customizada de recebimentos / inadimplência / ranking de clientes.
+    location = /recebimentos {
+        return 301 /recebimentos/;
+    }
+    location ^~ /recebimentos/ {
+        alias /opt/recebimentos/;
+        index index.html;
+        add_header Cache-Control "no-cache";
+        add_header X-Frame-Options "SAMEORIGIN";
+        add_header X-Content-Type-Options "nosniff";
+    }
+
+    # Injeta o item "Recebimentos" no menu lateral do app React.
+    sub_filter '</head>' '<script src="/recebimentos/menu.js" defer></script></head>';
+    sub_filter_once on;
+
+    location / {
+        try_files $uri $uri/ /index.php?$query_string;
+    }
+
+    location = /favicon.ico { access_log off; log_not_found off; }
+    location = /robots.txt  { access_log off; log_not_found off; }
+
+    error_page 404 /index.php;
+
+    location ~ \.php$ {
+        fastcgi_pass 127.0.0.1:9000;
+        fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
+        # Tell PHP/Laravel the request is HTTPS; Railway terminates TLS at the
+        # edge and forwards plain HTTP internally.
+        fastcgi_param HTTPS on;
+        include fastcgi_params;
+    }
+
+    location ~ /\.(?!well-known).* {
+        deny all;
+    }
+}

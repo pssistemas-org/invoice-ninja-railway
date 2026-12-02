@@ -1,0 +1,7 @@
+.git
+.gitignore
+.dockerignore
+.env
+.env.*
+README.md
+*.md

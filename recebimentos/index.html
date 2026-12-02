@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recebimentos e Inadimplência · Invoice Ninja</title>
+<link rel="icon" href="/favicon.ico">
+<link rel="stylesheet" href="/rsms/inter.css">
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f9; --surface: #ffffff; --border: rgba(11,11,11,0.10);
+    --text: #191919; --text-2: #666666; --grid: #e7e7e7; --axis: #c2c2c2;
+    --s1: #257de0; --s2: #f47230;
+    --ord1: #84b9f3; --ord2: #519ced; --ord3: #2370cd; --ord4: #1757ac;
+    --good: #006c10; --critical: #dc3c3d; --warning: #b77900;
+    --accent: #191919; --hover: #f2f2f2; --chip: #efefef;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --page: #0b0b0b; --surface: #191919; --border: rgba(255,255,255,0.10);
+      --text: #efefef; --text-2: #9c9c9c; --grid: #303030; --axis: #474747;
+      --s1: #338ced; --s2: #e76624;
+      --ord1: #6aabf1; --ord2: #338ced; --ord3: #2370cd; --ord4: #1757ac;
+      --good: #53c556; --critical: #eb6263; --warning: #fbb315;
+      --accent: #efefef; --hover: #232323; --chip: #2a2a2a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text);
+    font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 14px;
+    font-feature-settings: 'tnum' 1; }
+  header.top { position: sticky; top: 0; z-index: 5; background: var(--surface);
+    border-bottom: 1px solid var(--border); padding: 12px 24px; display: flex; align-items: center; gap: 16px; }
+  header.top a.back { color: var(--text-2); text-decoration: none; font-size: 13px; }
+  header.top a.back:hover { color: var(--text); }
+  header.top h1 { font-size: 17px; font-weight: 600; margin: 0; }
+  header.top .updated { margin-left: auto; color: var(--text-2); font-size: 12px; }
+  main { padding: 20px 24px 48px; max-width: 1400px; margin: 0 auto; }
+  .filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 20px; }
+  .filters label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-2); }
+  select, input[type=date] { font: inherit; color: var(--text); background: var(--surface);
+    border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; min-height: 36px; }
+  select#cliente { min-width: 240px; }
+  button { font: inherit; cursor: pointer; border-radius: 6px; padding: 7px 14px; min-height: 36px;
+    border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+  button:hover { background: var(--hover); }
+  button.primary { background: var(--accent); color: var(--surface); border-color: var(--accent); }
+  button.small { min-height: 30px; padding: 4px 10px; font-size: 12px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 12px; margin-bottom: 20px; }
+  .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .kpi .lbl { font-size: 12px; color: var(--text-2); }
+  .kpi .val { font-size: 21px; font-weight: 600; margin-top: 6px; letter-spacing: -0.01em; }
+  .kpi .sub { font-size: 12px; color: var(--text-2); margin-top: 4px; }
+  .kpi .val.bad { color: var(--critical); }
+  .grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 16px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; min-width: 0; }
+  .span-12 { grid-column: span 12; } .span-8 { grid-column: span 8; } .span-6 { grid-column: span 6; } .span-4 { grid-column: span 4; }
+  @media (max-width: 1000px) { .span-8, .span-6, .span-4 { grid-column: span 12; } }
+  .card h2 { font-size: 15px; font-weight: 600; margin: 0; }
+  .card .desc { font-size: 12px; color: var(--text-2); margin: 4px 0 12px; }
+  .card-head { display: flex; align-items: flex-start; gap: 12px; }
+  .card-head .actions { margin-left: auto; display: flex; gap: 8px; }
+  .legend { display: flex; gap: 16px; font-size: 12px; color: var(--text-2); margin-bottom: 8px; }
+  .legend span::before { content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 2px;
+    margin-right: 6px; vertical-align: -1px; background: var(--c); }
+  svg text { fill: var(--text-2); font-size: 11px; font-family: inherit; }
+  svg .grid-line { stroke: var(--grid); stroke-width: 1; }
+  svg .axis-line { stroke: var(--axis); stroke-width: 1; }
+  svg .bar { transition: opacity .1s; }
+  svg .hit:hover + .bar, svg g.col:hover .bar { opacity: .8; }
+  .tip { position: fixed; pointer-events: none; z-index: 20; background: var(--surface); color: var(--text);
+    border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px;
+    box-shadow: 0 4px 16px rgba(0,0,0,.12); display: none; min-width: 150px; }
+  .tip .t { color: var(--text-2); margin-bottom: 4px; }
+  .tip .row { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+  .tip .row i { display: inline-block; width: 12px; height: 2px; background: var(--c); margin-right: 6px; }
+  .tip .row b { font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  th { font-weight: 500; color: var(--text-2); font-size: 12px; cursor: pointer; user-select: none; position: sticky; top: 0; background: var(--surface); }
+  th.num, td.num { text-align: right; }
+  th .arrow { opacity: .6; margin-left: 4px; }
+  tbody tr:hover { background: var(--hover); }
+  td a { color: inherit; text-decoration: none; border-bottom: 1px dotted var(--text-2); }
+  .table-wrap { overflow: auto; max-height: 460px; }
+  .badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 12px; background: var(--chip); }
+  .badge.bad { color: var(--critical); } .badge.ok { color: var(--good); } .badge.mid { color: var(--warning); }
+  .score { display: inline-block; min-width: 34px; text-align: right; font-weight: 600; }
+  .empty { color: var(--text-2); padding: 24px 0; text-align: center; }
+  .state { max-width: 520px; margin: 80px auto; text-align: center; background: var(--surface);
+    border: 1px solid var(--border); border-radius: 12px; padding: 32px; }
+  .state p { color: var(--text-2); }
+  .progress { color: var(--text-2); font-size: 13px; }
+  .hidden { display: none !important; }
+  .note { font-size: 12px; color: var(--text-2); margin-top: 24px; line-height: 1.6; }
+  .note b { color: var(--text); font-weight: 500; }
+</style>
+</head>
+<body>
+<header class="top">
+  <a class="back" href="/dashboard">← Voltar ao Invoice Ninja</a>
+  <h1>Recebimentos e Inadimplência</h1>
+  <span class="updated" id="updated"></span>
+</header>
+
+<div id="state" class="state">
+  <p class="progress" id="progress">Carregando dados…</p>
+</div>
+
+<main id="app" class="hidden">
+  <section class="filters" aria-label="Filtros">
+    <label>Período
+      <select id="preset">
+        <option value="mes">Este mês</option>
+        <option value="mes-passado">Mês passado</option>
+        <option value="3m">Últimos 3 meses</option>
+        <option value="6m" selected>Últimos 6 meses</option>
+        <option value="12m">Últimos 12 meses</option>
+        <option value="ano">Este ano</option>
+        <option value="ano-passado">Ano passado</option>
+        <option value="custom">Personalizado</option>
+      </select>
+    </label>
+    <label>De <input type="date" id="start"></label>
+    <label>Até <input type="date" id="end"></label>
+    <label>Cliente
+      <select id="cliente"><option value="">Todos os clientes</option></select>
+    </label>
+    <button id="reload" title="Buscar os dados de novo no Invoice Ninja">Atualizar dados</button>
+  </section>
+
+  <section class="kpis" id="kpis" aria-label="Indicadores"></section>
+
+  <section class="grid">
+    <div class="card span-8">
+      <div class="card-head"><div>
+        <h2>Recebido x previsto por mês</h2>
+        <p class="desc">Recebido = pagamentos líquidos de estornos. Previsto = valor das faturas com vencimento no mês.</p>
+      </div><div class="actions"><button class="small" data-export="porMes">Exportar CSV</button></div></div>
+      <div class="legend"><span style="--c: var(--s1)">Recebido</span><span style="--c: var(--s2)">Previsto</span></div>
+      <div id="chart-mes"></div>
+    </div>
+    <div class="card span-4">
+      <div class="card-head"><div>
+        <h2>Por forma de pagamento</h2>
+        <p class="desc">Recebido no período.</p>
+      </div><div class="actions"><button class="small" data-export="porForma">CSV</button></div></div>
+      <div id="chart-forma"></div>
+    </div>
+
+    <div class="card span-4">
+      <div class="card-head"><div>
+        <h2>Aging da inadimplência</h2>
+        <p class="desc">Saldo vencido em aberto hoje, por dias de atraso.</p>
+      </div><div class="actions"><button class="small" data-export="aging">CSV</button></div></div>
+      <div id="chart-aging"></div>
+    </div>
+    <div class="card span-8">
+      <div class="card-head"><div>
+        <h2>Faturas vencidas em aberto</h2>
+        <p class="desc">Situação de hoje, independente do período. Clique na fatura para abrir no Invoice Ninja.</p>
+      </div><div class="actions"><button class="small" data-export="vencidas">Exportar CSV</button></div></div>
+      <div class="table-wrap" id="tbl-vencidas"></div>
+    </div>
+
+    <div class="card span-6">
+      <div class="card-head"><div>
+        <h2>Melhores clientes</h2>
+        <p class="desc">Maior nota: pagam em dia, sem saldo vencido e com maior receita.</p>
+      </div><div class="actions"><button class="small" data-export="melhores">CSV</button></div></div>
+      <div class="table-wrap" id="tbl-melhores"></div>
+    </div>
+    <div class="card span-6">
+      <div class="card-head"><div>
+        <h2>Piores clientes</h2>
+        <p class="desc">Menor nota: saldo vencido, atrasos longos e baixa pontualidade.</p>
+      </div><div class="actions"><button class="small" data-export="piores">CSV</button></div></div>
+      <div class="table-wrap" id="tbl-piores"></div>
+    </div>
+
+    <div class="card span-12">
+      <div class="card-head"><div>
+        <h2>Ranking completo de clientes</h2>
+        <p class="desc">Clique no cabeçalho para ordenar.</p>
+      </div><div class="actions"><button class="small" data-export="ranking">Exportar CSV</button></div></div>
+      <div class="table-wrap" id="tbl-ranking"></div>
+    </div>
+
+    <div class="card span-12">
+      <div class="card-head"><div>
+        <h2>Recebimentos do período</h2>
+        <p class="desc">Todos os pagamentos considerados nos totais acima.</p>
+      </div><div class="actions"><button class="small" data-export="recebimentos">Exportar CSV</button></div></div>
+      <div class="table-wrap" id="tbl-recebimentos"></div>
+    </div>
+  </section>
+
+  <p class="note">
+    <b>Como os números são calculados.</b>
+    Faturas em rascunho, canceladas, revertidas ou excluídas ficam de fora.
+    <b>Inadimplência do período</b>: das faturas que venceram dentro do período (até hoje), a parte que ainda está em aberto.
+    <b>Inadimplência da carteira</b>: saldo vencido ÷ todo o saldo em aberto hoje.
+    <b>Atraso médio</b>: dias entre o vencimento e o último pagamento das faturas quitadas com vencimento no período, ponderado pelo valor.
+    <b>Nota do cliente (0–100)</b>: 35% pontualidade, 25% ausência de saldo vencido, 25% receita no período (comparada ao maior cliente) e 15% dias de atraso.
+  </p>
+</main>
+
+<div class="tip" id="tip" role="tooltip"></div>
+
+<script src="/recebimentos/metrics.js"></script>
+<script src="/recebimentos/app.js"></script>
+</body>
+</html>

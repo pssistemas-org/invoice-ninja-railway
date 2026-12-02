@@ -1,0 +1,440 @@
+(function () {
+  'use strict';
+
+  var $ = function (id) { return document.getElementById(id); };
+  var BRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+  var BRL0 = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+  var PCT = new Intl.NumberFormat('pt-BR', { style: 'percent', maximumFractionDigits: 1 });
+  var NUM1 = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
+  var MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  var SVGNS = 'http://www.w3.org/2000/svg';
+
+  var DATA = null;
+  var RESULT = null;
+
+  // ---------- Sessão do Invoice Ninja ----------
+  function token() {
+    try {
+      return sessionStorage.getItem('X-NINJA-TOKEN') || localStorage.getItem('X-NINJA-TOKEN');
+    } catch (e) { return null; }
+  }
+
+  function showState(html) {
+    $('app').classList.add('hidden');
+    $('state').classList.remove('hidden');
+    $('state').innerHTML = html;
+  }
+
+  function needLogin() {
+    showState('<h2>Entre no Invoice Ninja primeiro</h2>' +
+      '<p>Esta tela usa a mesma sessão do Invoice Ninja. Faça login e volte aqui.</p>' +
+      '<p><a href="/login"><button class="primary">Ir para o login</button></a></p>');
+  }
+
+  function api(path) {
+    return fetch(path, {
+      headers: { 'X-API-TOKEN': token(), 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+      credentials: 'same-origin'
+    }).then(function (r) {
+      if (r.status === 401 || r.status === 403) { var e = new Error('auth'); e.auth = true; throw e; }
+      if (!r.ok) throw new Error('HTTP ' + r.status + ' em ' + path.split('?')[0]);
+      return r.json();
+    });
+  }
+
+  function fetchAll(entity, extra, label) {
+    var out = [];
+    function page(n) {
+      $('progress').textContent = 'Carregando ' + label + '… ' + (out.length ? out.length + ' registros' : '');
+      var url = '/api/v1/' + entity + '?per_page=500&page=' + n + '&status=active,archived' + (extra || '');
+      return api(url).then(function (j) {
+        out = out.concat(j.data || []);
+        var pg = j.meta && j.meta.pagination;
+        if (pg && pg.current_page < pg.total_pages) return page(n + 1);
+        return out;
+      });
+    }
+    return page(1);
+  }
+
+  function load() {
+    if (!token()) { needLogin(); return; }
+    showState('<p class="progress" id="progress">Carregando dados…</p>');
+    var res = {};
+    fetchAll('clients', '', 'clientes')
+      .then(function (c) { res.clients = c; return fetchAll('invoices', '', 'faturas'); })
+      .then(function (i) { res.invoices = i; return fetchAll('payments', '&include=paymentables', 'pagamentos'); })
+      .then(function (p) {
+        res.payments = p;
+        DATA = res;
+        fillClients();
+        $('state').classList.add('hidden');
+        $('app').classList.remove('hidden');
+        $('updated').textContent = 'Dados de ' + new Date().toLocaleString('pt-BR');
+        render();
+      })
+      .catch(function (e) {
+        if (e.auth) { needLogin(); return; }
+        showState('<h2>Não foi possível carregar os dados</h2><p>' + esc(e.message) +
+          '</p><p><button class="primary" onclick="location.reload()">Tentar de novo</button></p>');
+      });
+  }
+
+  // ---------- Filtros ----------
+  function iso(d) {
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function todayIso() { return iso(new Date()); }
+
+  function presetRange(p) {
+    var t = new Date(), y = t.getFullYear(), m = t.getMonth();
+    var endMonth = new Date(y, m + 1, 0);
+    switch (p) {
+      case 'mes': return [new Date(y, m, 1), endMonth];
+      case 'mes-passado': return [new Date(y, m - 1, 1), new Date(y, m, 0)];
+      case '3m': return [new Date(y, m - 2, 1), endMonth];
+      case '6m': return [new Date(y, m - 5, 1), endMonth];
+      case '12m': return [new Date(y, m - 11, 1), endMonth];
+      case 'ano': return [new Date(y, 0, 1), new Date(y, 11, 31)];
+      case 'ano-passado': return [new Date(y - 1, 0, 1), new Date(y - 1, 11, 31)];
+    }
+    return null;
+  }
+
+  function applyPreset() {
+    var r = presetRange($('preset').value);
+    if (r) { $('start').value = iso(r[0]); $('end').value = iso(r[1]); }
+  }
+
+  function fillClients() {
+    var sel = $('cliente'), cur = sel.value;
+    while (sel.options.length > 1) sel.remove(1);
+    DATA.clients.filter(function (c) { return !c.is_deleted; })
+      .map(function (c) { return { id: c.id, n: c.display_name || c.name || '(sem nome)' }; })
+      .sort(function (a, b) { return a.n.localeCompare(b.n, 'pt-BR'); })
+      .forEach(function (c) { sel.add(new Option(c.n, c.id)); });
+    sel.value = cur;
+  }
+
+  // ---------- Formatação ----------
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function fmtDate(s) { return s ? s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) : ''; }
+  function fmtMes(s) { return MESES[+s.slice(5, 7) - 1] + '/' + s.slice(2, 4); }
+  function compact(v) {
+    var a = Math.abs(v);
+    if (a >= 1e6) return 'R$ ' + NUM1.format(v / 1e6) + ' mi';
+    if (a >= 1e3) return 'R$ ' + NUM1.format(v / 1e3) + ' mil';
+    return BRL0.format(v);
+  }
+
+  // ---------- Render ----------
+  function render() {
+    if (!DATA) return;
+    var start = $('start').value, end = $('end').value;
+    if (!start || !end || start > end) return;
+    RESULT = Metrics.compute(DATA, { start: start, end: end, today: todayIso(), clientId: $('cliente').value });
+    renderKpis(RESULT.kpis);
+    chartMes(RESULT.porMes);
+    hbars($('chart-forma'), RESULT.porForma.map(function (r) { return { label: r.forma, value: r.valor }; }), 'var(--s1)');
+    hbars($('chart-aging'), RESULT.aging.map(function (r, i) {
+      return { label: r.faixa, value: r.valor, extra: r.qtd + (r.qtd === 1 ? ' fatura' : ' faturas'), color: 'var(--ord' + (i + 1) + ')' };
+    }));
+    renderTables();
+  }
+
+  function renderKpis(k) {
+    var tiles = [
+      ['Recebido no período', BRL.format(k.recebido), k.qtdPagamentos + ' pagamentos · ticket médio ' + BRL.format(k.ticketMedio)],
+      ['Faturado no período', BRL.format(k.faturado), k.qtdFaturas + ' faturas emitidas'],
+      ['Em aberto hoje', BRL.format(k.emAberto), BRL.format(k.aVencer) + ' a vencer'],
+      ['Vencido hoje', BRL.format(k.vencido), k.clientesInadimplentes + ' cliente(s) inadimplente(s)', k.vencido > 0],
+      ['Inadimplência do período', PCT.format(k.taxaInadimplencia), BRL.format(k.vencPeriodoAberto) + ' de ' + BRL.format(k.vencPeriodoTotal) + ' vencidos', k.taxaInadimplencia > 0.05],
+      ['Inadimplência da carteira', PCT.format(k.taxaCarteira), 'vencido ÷ total em aberto', k.taxaCarteira > 0.2],
+      ['Atraso médio de pagamento', NUM1.format(k.atrasoMedio) + ' dias', k.pctEmDia === null ? 'sem faturas quitadas no período' : PCT.format(k.pctEmDia) + ' das faturas pagas em dia']
+    ];
+    $('kpis').innerHTML = tiles.map(function (t) {
+      return '<div class="kpi"><div class="lbl">' + esc(t[0]) + '</div><div class="val' + (t[3] ? ' bad' : '') + '">' +
+        esc(t[1]) + '</div><div class="sub">' + esc(t[2]) + '</div></div>';
+    }).join('');
+  }
+
+  // ---------- Tooltip ----------
+  var tip = $('tip');
+  function showTip(ev, title, rows) {
+    tip.innerHTML = '';
+    var t = document.createElement('div'); t.className = 't'; t.textContent = title; tip.appendChild(t);
+    rows.forEach(function (r) {
+      var row = document.createElement('div'); row.className = 'row';
+      var l = document.createElement('span');
+      if (r.color) { var i = document.createElement('i'); i.style.setProperty('--c', r.color); l.appendChild(i); }
+      l.appendChild(document.createTextNode(r.label));
+      var b = document.createElement('b'); b.textContent = r.value;
+      row.appendChild(l); row.appendChild(b); tip.appendChild(row);
+    });
+    tip.style.display = 'block';
+    moveTip(ev);
+  }
+  function moveTip(ev) {
+    var x = ev.clientX + 14, y = ev.clientY + 14;
+    var w = tip.offsetWidth, h = tip.offsetHeight;
+    if (x + w > innerWidth - 8) x = ev.clientX - w - 14;
+    if (y + h > innerHeight - 8) y = ev.clientY - h - 14;
+    tip.style.left = x + 'px'; tip.style.top = y + 'px';
+  }
+  function hideTip() { tip.style.display = 'none'; }
+
+  function el(name, attrs, parent) {
+    var e = document.createElementNS(SVGNS, name);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+
+  function niceMax(v) {
+    if (v <= 0) return 1;
+    var p = Math.pow(10, Math.floor(Math.log10(v)));
+    var n = v / p;
+    var s = n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10;
+    return s * p;
+  }
+
+  // Barra com topo arredondado (4px) e base reta no eixo
+  function barPath(x, y, w, h) {
+    var r = Math.min(4, w / 2, h);
+    if (h <= 0) return '';
+    return 'M' + x + ',' + (y + h) + 'V' + (y + r) + 'Q' + x + ',' + y + ' ' + (x + r) + ',' + y +
+      'H' + (x + w - r) + 'Q' + (x + w) + ',' + y + ' ' + (x + w) + ',' + (y + r) + 'V' + (y + h) + 'Z';
+  }
+  function hbarPath(x, y, w, h) {
+    var r = Math.min(4, h / 2, w);
+    if (w <= 0) return '';
+    return 'M' + x + ',' + y + 'H' + (x + w - r) + 'Q' + (x + w) + ',' + y + ' ' + (x + w) + ',' + (y + r) +
+      'V' + (y + h - r) + 'Q' + (x + w) + ',' + (y + h) + ' ' + (x + w - r) + ',' + (y + h) + 'H' + x + 'Z';
+  }
+
+  function chartMes(rows) {
+    var box = $('chart-mes');
+    box.innerHTML = '';
+    var W = Math.max(box.clientWidth, 320), H = 280, ml = 64, mr = 8, mt = 10, mb = 28;
+    var svg = el('svg', { width: W, height: H, viewBox: '0 0 ' + W + ' ' + H, role: 'img',
+      'aria-label': 'Recebido e previsto por mês' }, box);
+    var max = niceMax(rows.reduce(function (m, r) { return Math.max(m, r.recebido, r.previsto); }, 0));
+    var ph = H - mt - mb, pw = W - ml - mr;
+    for (var i = 0; i <= 4; i++) {
+      var v = max * i / 4, y = mt + ph - ph * i / 4;
+      el('line', { x1: ml, x2: W - mr, y1: y, y2: y, 'class': i === 0 ? 'axis-line' : 'grid-line' }, svg);
+      var t = el('text', { x: ml - 8, y: y + 4, 'text-anchor': 'end' }, svg); t.textContent = compact(v);
+    }
+    var n = rows.length || 1, band = pw / n;
+    var gap = 2, bw = Math.max(3, Math.min(28, (band * 0.7 - gap) / 2));
+    var step = Math.max(1, Math.ceil(n / Math.floor(pw / 48)));
+    rows.forEach(function (r, idx) {
+      var cx = ml + band * idx + band / 2;
+      var g = el('g', { 'class': 'col' }, svg);
+      [['recebido', 'var(--s1)', -1], ['previsto', 'var(--s2)', 1]].forEach(function (s) {
+        var h = ph * r[s[0]] / max;
+        var x = s[2] < 0 ? cx - gap / 2 - bw : cx + gap / 2;
+        el('path', { d: barPath(x, mt + ph - h, bw, h), fill: s[1], 'class': 'bar' }, g);
+      });
+      if (idx % step === 0) {
+        var lt = el('text', { x: cx, y: H - 8, 'text-anchor': 'middle' }, svg); lt.textContent = fmtMes(r.mes);
+      }
+      var hit = el('rect', { x: ml + band * idx, y: mt, width: band, height: ph, fill: 'transparent', tabindex: 0 }, g);
+      g.insertBefore(hit, g.firstChild);
+      var show = function (ev) {
+        var pct = r.previsto > 0 ? ' (' + PCT.format(r.recebido / r.previsto) + ')' : '';
+        showTip(ev, fmtMes(r.mes), [
+          { label: 'Recebido', value: BRL.format(r.recebido) + pct, color: 'var(--s1)' },
+          { label: 'Previsto', value: BRL.format(r.previsto), color: 'var(--s2)' }
+        ]);
+      };
+      g.addEventListener('pointermove', show);
+      g.addEventListener('pointerleave', hideTip);
+      hit.addEventListener('focus', function () {
+        var b = hit.getBoundingClientRect(); show({ clientX: b.left + b.width / 2, clientY: b.top + 20 });
+      });
+      hit.addEventListener('blur', hideTip);
+    });
+  }
+
+  function hbars(box, rows, color) {
+    box.innerHTML = '';
+    if (!rows.length || rows.every(function (r) { return !r.value; })) {
+      box.innerHTML = '<div class="empty">Nada no período.</div>'; return;
+    }
+    var W = Math.max(box.clientWidth, 260), rowH = 34, H = rows.length * rowH + 4;
+    var labelW = Math.min(150, W * 0.42), valW = 74;
+    var svg = el('svg', { width: W, height: H, viewBox: '0 0 ' + W + ' ' + H, role: 'img' }, box);
+    var max = rows.reduce(function (m, r) { return Math.max(m, r.value); }, 0) || 1;
+    var pw = W - labelW - valW - 8;
+    el('line', { x1: labelW, x2: labelW, y1: 0, y2: H, 'class': 'axis-line' }, svg);
+    rows.forEach(function (r, i) {
+      var y = i * rowH + 4, h = 18;
+      var g = el('g', { 'class': 'col' }, svg);
+      el('rect', { x: 0, y: y - 4, width: W, height: rowH, fill: 'transparent' }, g);
+      var lt = el('text', { x: labelW - 8, y: y + 13, 'text-anchor': 'end' }, g);
+      lt.textContent = r.label.length > 22 ? r.label.slice(0, 21) + '…' : r.label;
+      var w = pw * r.value / max;
+      el('path', { d: hbarPath(labelW, y, Math.max(w, r.value > 0 ? 2 : 0), h), fill: r.color || color, 'class': 'bar' }, g);
+      var vt = el('text', { x: labelW + w + 6, y: y + 13 }, g);
+      vt.textContent = compact(r.value);
+      vt.style.fill = 'var(--text)';
+      g.addEventListener('pointermove', function (ev) {
+        var rr = [{ label: 'Valor', value: BRL.format(r.value), color: r.color || color }];
+        if (r.extra) rr.push({ label: 'Quantidade', value: r.extra });
+        showTip(ev, r.label, rr);
+      });
+      g.addEventListener('pointerleave', hideTip);
+    });
+  }
+
+  // ---------- Tabelas ----------
+  var TABLES = {
+    vencidas: {
+      el: 'tbl-vencidas', sort: ['dias', -1],
+      cols: [
+        ['cliente', 'Cliente', 'cliente'], ['numero', 'Fatura', 'fatura'], ['vencimento', 'Vencimento', 'date'],
+        ['dias', 'Dias de atraso', 'dias'], ['valor', 'Valor', 'money'], ['saldo', 'Saldo vencido', 'money']
+      ]
+    },
+    melhores: { el: 'tbl-melhores', sort: null, cols: 'rank' },
+    piores: { el: 'tbl-piores', sort: null, cols: 'rankBad' },
+    ranking: {
+      el: 'tbl-ranking', sort: ['score', -1],
+      cols: [
+        ['cliente', 'Cliente', 'cliente'], ['score', 'Nota', 'score'], ['faturado', 'Faturado', 'money'],
+        ['recebido', 'Recebido', 'money'], ['emAberto', 'Em aberto', 'money'], ['vencido', 'Vencido', 'money'],
+        ['faturasVencidas', 'Faturas vencidas', 'int'], ['maiorAtraso', 'Maior atraso (dias)', 'int'],
+        ['pontualidade', 'Pagas em dia', 'pct'], ['atrasoMedio', 'Atraso médio (dias)', 'dec']
+      ]
+    },
+    recebimentos: {
+      el: 'tbl-recebimentos', sort: ['data', -1],
+      cols: [['data', 'Data', 'date'], ['numero', 'Pagamento', 'text'], ['cliente', 'Cliente', 'text'],
+        ['forma', 'Forma', 'text'], ['valor', 'Valor', 'money']]
+    }
+  };
+  TABLES.melhores.cols = [['cliente', 'Cliente', 'cliente'], ['score', 'Nota', 'score'], ['recebido', 'Recebido', 'money'],
+    ['pontualidade', 'Pagas em dia', 'pct'], ['atrasoMedio', 'Atraso médio', 'dec']];
+  TABLES.piores.cols = [['cliente', 'Cliente', 'cliente'], ['score', 'Nota', 'score'], ['vencido', 'Vencido', 'money'],
+    ['maiorAtraso', 'Maior atraso', 'int'], ['pontualidade', 'Pagas em dia', 'pct']];
+
+  var NUMERIC = { money: 1, int: 1, dec: 1, pct: 1, score: 1, dias: 1 };
+
+  function cell(type, v, row) {
+    switch (type) {
+      case 'money': return BRL.format(v || 0);
+      case 'int': return String(v || 0);
+      case 'dec': return NUM1.format(v || 0);
+      case 'pct': return v === null || v === undefined ? '—' : PCT.format(v);
+      case 'date': return fmtDate(v);
+      case 'dias':
+        var cls = v > 60 ? 'bad' : v > 30 ? 'mid' : '';
+        return '<span class="badge ' + cls + '">' + v + ' dias</span>';
+      case 'score':
+        var c = v >= 70 ? 'ok' : v < 40 ? 'bad' : 'mid';
+        var ic = v >= 70 ? '▲' : v < 40 ? '▼' : '●';
+        return '<span class="badge ' + c + '"><span aria-hidden="true">' + ic + '</span><span class="score">' + v + '</span></span>';
+      case 'cliente': return row.client_id ? '<a href="/clients/' + encodeURIComponent(row.client_id) + '">' + esc(v) + '</a>' : esc(v);
+      case 'fatura': return row.id ? '<a href="/invoices/' + encodeURIComponent(row.id) + '/edit">' + esc(v) + '</a>' : esc(v);
+      default: return esc(v);
+    }
+  }
+
+  function renderTable(key) {
+    var cfg = TABLES[key], rows = RESULT[key].slice();
+    if (cfg.sort) {
+      var f = cfg.sort[0], d = cfg.sort[1];
+      rows.sort(function (a, b) {
+        var x = a[f], y = b[f];
+        if (x === null || x === undefined) x = -Infinity;
+        if (y === null || y === undefined) y = -Infinity;
+        if (typeof x === 'string') return d * x.localeCompare(y, 'pt-BR');
+        return d * (x - y);
+      });
+    }
+    var box = $(cfg.el);
+    if (!rows.length) {
+      box.innerHTML = '<div class="empty">' + (key === 'vencidas' ? 'Nenhuma fatura vencida. 🎉' : 'Sem dados no período.') + '</div>';
+      return;
+    }
+    var h = '<table><thead><tr>' + cfg.cols.map(function (c) {
+      var arrow = cfg.sort && cfg.sort[0] === c[0] ? '<span class="arrow">' + (cfg.sort[1] > 0 ? '↑' : '↓') + '</span>' : '';
+      return '<th data-k="' + c[0] + '" class="' + (NUMERIC[c[2]] ? 'num' : '') + '">' + esc(c[1]) + arrow + '</th>';
+    }).join('') + '</tr></thead><tbody>';
+    h += rows.map(function (r) {
+      return '<tr>' + cfg.cols.map(function (c) {
+        return '<td class="' + (NUMERIC[c[2]] ? 'num' : '') + '">' + cell(c[2], r[c[0]], r) + '</td>';
+      }).join('') + '</tr>';
+    }).join('');
+    box.innerHTML = h + '</tbody></table>';
+    box.querySelectorAll('th').forEach(function (th) {
+      th.addEventListener('click', function () {
+        var k = th.getAttribute('data-k');
+        cfg.sort = cfg.sort && cfg.sort[0] === k ? [k, -cfg.sort[1]] : [k, -1];
+        renderTable(key);
+      });
+    });
+  }
+
+  function renderTables() { Object.keys(TABLES).forEach(renderTable); }
+
+  // ---------- Exportação CSV (padrão Excel Brasil: ; e vírgula decimal) ----------
+  var EXPORTS = {
+    porMes: [['mes', 'Mês'], ['recebido', 'Recebido', 'n'], ['previsto', 'Previsto', 'n']],
+    porForma: [['forma', 'Forma de pagamento'], ['valor', 'Valor', 'n']],
+    aging: [['faixa', 'Faixa de atraso'], ['qtd', 'Faturas'], ['valor', 'Valor', 'n']]
+  };
+
+  function csvVal(v, numeric) {
+    if (v === null || v === undefined) return '';
+    if (numeric && typeof v === 'number') return String(v).replace('.', ',');
+    var s = String(v);
+    return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+
+  function exportCsv(key) {
+    if (!RESULT) return;
+    var cols = EXPORTS[key] || TABLES[key].cols.map(function (c) {
+      return [c[0], c[1], NUMERIC[c[2]] ? 'n' : ''];
+    });
+    var lines = [cols.map(function (c) { return csvVal(c[1]); }).join(';')];
+    RESULT[key].forEach(function (r) {
+      lines.push(cols.map(function (c) { return csvVal(r[c[0]], c[2] === 'n'); }).join(';'));
+    });
+    var blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = key + '_' + $('start').value + '_a_' + $('end').value + '.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  }
+
+  // ---------- Eventos ----------
+  $('preset').addEventListener('change', function () { applyPreset(); render(); });
+  ['start', 'end'].forEach(function (id) {
+    $(id).addEventListener('change', function () { $('preset').value = 'custom'; render(); });
+  });
+  $('cliente').addEventListener('change', render);
+  $('reload').addEventListener('click', load);
+  document.querySelectorAll('[data-export]').forEach(function (b) {
+    b.addEventListener('click', function () { exportCsv(b.getAttribute('data-export')); });
+  });
+  var rt;
+  window.addEventListener('resize', function () {
+    clearTimeout(rt);
+    rt = setTimeout(function () {
+      if (!RESULT) return;
+      chartMes(RESULT.porMes);
+      render();
+    }, 150);
+  });
+
+  applyPreset();
+  load();
+})();

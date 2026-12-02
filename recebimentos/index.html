@@ -171,7 +171,9 @@
   .sw { width: 18px; height: 18px; border-radius: 4px; border: 1px solid var(--border); }
   .hint { color: var(--text-2); font-size: 12px; }
   .sw-light { background: #fff; } .sw-dark { background: #111; }
-  .dlg-actions { display: flex; justify-content: flex-end; gap: 8px; }
+  .dlg-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .dlg-msg { margin: 0; font-size: 13px; padding: 8px 10px; border-radius: 6px; background: var(--hover); }
+  .dlg-msg.err { color: var(--critical); }
   @media (max-width: 640px) {
     header.top { flex-wrap: wrap; gap: 4px 12px; padding: 10px 14px; }
     header.top h1 { font-size: 15px; order: -1; width: 100%; }
@@ -215,7 +217,7 @@
 <dialog id="dlg-dossie" aria-labelledby="dlg-title">
   <form method="dialog" class="dlg">
     <h2 id="dlg-title">Relatórios em PDF</h2>
-    <p class="desc">Usa o período, o regime, os prefixos, a compensação e o cliente escolhidos na tela. Na janela que abrir, escolha <b>Salvar como PDF</b>.</p>
+    <p class="desc">Usa o período, o regime, os prefixos, a compensação e o cliente escolhidos na tela. O PDF é gerado no servidor e baixado direto.</p>
     <fieldset>
       <legend>Tipo</legend>
       <label class="opt"><input type="radio" name="dmode" value="dossie" checked> Dossiê completo <span class="hint">capa, resumo executivo, gráficos</span></label>
@@ -243,9 +245,12 @@
       <label class="opt"><input type="checkbox" name="dsec" value="vencidas" checked> Lista de faturas vencidas</label>
       <label class="opt"><input type="checkbox" name="dsec" value="recebimentos"> Lista completa de recebimentos</label>
     </fieldset>
+    <p class="dlg-msg" id="dlg-msg" role="status" hidden></p>
     <div class="dlg-actions">
+      <button type="button" class="link" id="dlg-print" title="Abre uma versão para imprimir pelo navegador">Imprimir pelo navegador</button>
+      <span style="flex:1"></span>
       <button value="cancel">Cancelar</button>
-      <button value="ok" class="primary" id="dlg-ok">Gerar</button>
+      <button value="ok" class="primary" id="dlg-ok">Baixar PDF</button>
     </div>
   </form>
 </dialog>

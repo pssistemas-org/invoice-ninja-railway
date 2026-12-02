@@ -26,9 +26,19 @@ server {
     location = /recebimentos {
         return 301 /recebimentos/;
     }
+    # PDF dos relatórios gerado no servidor (Chrome headless da própria imagem)
+    location = /recebimentos/pdf {
+        client_max_body_size 30M;
+        fastcgi_pass 127.0.0.1:9000;
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME /opt/recebimentos/pdf.php;
+        fastcgi_param HTTPS on;
+        fastcgi_read_timeout 120s;
+    }
     location ^~ /recebimentos/ {
         alias /opt/recebimentos/;
         index index.html;
+        location ~* \.php$ { return 404; }
         add_header Cache-Control "no-cache";
         add_header X-Frame-Options "SAMEORIGIN";
         add_header X-Content-Type-Options "nosniff";

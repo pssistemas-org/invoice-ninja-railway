@@ -888,7 +888,8 @@
     var dlg = $('dlg-dossie');
     $('btn-dossie').addEventListener('click', function () {
       if (!RESULT) return;
-      if (dlg.showModal) dlg.showModal(); else gerar();
+      $('dlg-msg').hidden = true;
+      if (dlg.showModal) dlg.showModal(); else Dossie.open(opts());
     });
     dlg.querySelectorAll('input[name=dmode]').forEach(function (r) {
       r.addEventListener('change', function () {
@@ -896,16 +897,14 @@
         $('fs-simples').hidden = !simples; $('fs-dossie').hidden = simples;
       });
     });
-    // window.open precisa acontecer dentro do clique (bloqueador de pop-up)
-    $('dlg-ok').addEventListener('click', function (e) { e.preventDefault(); gerar(); dlg.close(); });
-    function gerar() {
+    function opts() {
       var theme = (dlg.querySelector('input[name=dtheme]:checked') || {}).value || 'light';
       var mode = (dlg.querySelector('input[name=dmode]:checked') || {}).value || 'dossie';
       var secs = {};
       dlg.querySelectorAll('input[name=dsec]').forEach(function (c) { secs[c.value] = c.checked; });
       var sel = selectedPrefixes();
       var cliSel = $('cliente');
-      Dossie.open({
+      return {
         theme: theme, sections: secs, mode: mode, report: $('dreport').value, result: RESULT, prev: PREV,
         start: $('start').value, end: $('end').value, regime: getRegime(), comp: getComp(), compLabel: compLabel(getComp()),
         prefixes: sel.length === allPrefixes.length ? 'todos' : sel.map(function (p) { return p + '-'; }).join(' '),
@@ -914,8 +913,24 @@
           return { level: li.className.replace('ins ', ''), html: li.lastElementChild.innerHTML };
         }),
         geradoEm: new Date().toLocaleString('pt-BR')
-      });
+      };
     }
+    function msg(text, err) {
+      var m = $('dlg-msg'); m.hidden = !text; m.textContent = text || ''; m.className = 'dlg-msg' + (err ? ' err' : '');
+    }
+    function gerar() {
+      var ok = $('dlg-ok');
+      ok.disabled = true; ok.textContent = 'Gerando…';
+      msg('Gerando o PDF no servidor. Pode levar alguns segundos.');
+      Dossie.download(opts(), token()).then(function () {
+        msg(''); dlg.close();
+      }).catch(function (e) {
+        msg('Não foi possível gerar o PDF no servidor (' + e.message + '). Use "Imprimir pelo navegador".', true);
+      }).then(function () { ok.disabled = false; ok.textContent = 'Baixar PDF'; });
+    }
+    $('dlg-ok').addEventListener('click', function (e) { e.preventDefault(); gerar(); });
+    // Alternativa: versão para imprimir (window.open precisa acontecer dentro do clique)
+    $('dlg-print').addEventListener('click', function () { Dossie.open(opts()); dlg.close(); });
   })();
   $('reload').addEventListener('click', function () { load(false); });
   $('reload-full').addEventListener('click', function () { DATA = null; load(true); });

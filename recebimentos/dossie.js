@@ -169,30 +169,34 @@
       '<circle cx="' + last[0] + '" cy="' + last[1] + '" r="2.4" fill="' + color + '"/></svg>';
   }
 
-  function pareto(T, abc, W, H) {
-    var rows = abc.slice(0, 15), ml = 34, mr = 6, mt = 10, mb = 44, ph = H - mt - mb, pw = W - ml - mr, out = '';
+  // Curva de concentração: % de clientes (do maior para o menor) x % do faturado acumulado
+  function concentracao(T, abc, W, H) {
+    var ml = 34, mr = 8, mt = 8, mb = 26, ph = H - mt - mb, pw = W - ml - mr, out = '', n = abc.length;
+    if (!n) return '<p class="empty">Sem faturamento no período.</p>';
+    function X(f) { return ml + pw * f; } function Y(f) { return mt + ph - ph * f; }
+    // faixas A/B/C pelo eixo x
+    var lastA = 0, lastB = 0;
+    abc.forEach(function (r, i) { if (r.classe === 'A') lastA = i + 1; if (r.classe !== 'C') lastB = i + 1; });
+    var fa = lastA / n, fb = lastB / n;
+    out += '<rect x="' + X(0) + '" y="' + mt + '" width="' + (pw * fa) + '" height="' + ph + '" fill="' + T.s1 + '" opacity="0.10"/>';
+    out += '<rect x="' + X(fa) + '" y="' + mt + '" width="' + (pw * (fb - fa)) + '" height="' + ph + '" fill="' + T.ord[0] + '" opacity="0.10"/>';
     [0, 0.25, 0.5, 0.75, 1].forEach(function (f, i) {
-      var y = mt + ph - ph * f;
-      out += '<line x1="' + ml + '" x2="' + (W - mr) + '" y1="' + y + '" y2="' + y + '" stroke="' + (i ? T.grid : T.axis) + '"/>';
-      out += txt(ml - 5, y + 3.5, PCT.format(f), ' text-anchor="end" class="ax"');
+      out += '<line x1="' + ml + '" x2="' + (W - mr) + '" y1="' + Y(f) + '" y2="' + Y(f) + '" stroke="' + (i ? T.grid : T.axis) + '"/>';
+      out += txt(ml - 5, Y(f) + 3.5, PCT.format(f), ' text-anchor="end" class="ax"');
+      out += txt(X(f), H - 12, PCT.format(f), ' text-anchor="middle" class="ax"');
     });
-    var y80 = mt + ph - ph * 0.8;
-    out += '<line x1="' + ml + '" x2="' + (W - mr) + '" y1="' + y80 + '" y2="' + y80 + '" stroke="' + T.text3 + '" stroke-dasharray="3 3"/>';
-    out += txt(W - mr - 2, y80 - 4, '80% (classe A)', ' text-anchor="end" class="ax"');
-    var n = rows.length || 1, band = pw / n, bw = Math.min(22, band * 0.62), line = '';
-    rows.forEach(function (r, i) {
-      var cx = ml + band * i + band / 2, h = ph * r.participacao;
-      var col = r.classe === 'A' ? T.s1 : r.classe === 'B' ? T.ord[0] : T.panel2;
-      out += '<path d="' + barPath(cx - bw / 2, mt + ph - h, bw, h) + '" fill="' + col + '"/>';
-      var yl = mt + ph - ph * r.acumulado;
-      line += (i ? 'L' : 'M') + cx.toFixed(1) + ',' + yl.toFixed(1);
-      var nm = r.cliente.length > 12 ? r.cliente.slice(0, 11) + '…' : r.cliente;
-      out += '<text class="ax" text-anchor="end" transform="translate(' + (cx + 3) + ',' + (mt + ph + 8) + ') rotate(-40)">' + esc(nm) + '</text>';
-    });
-    out += '<path d="' + line + '" fill="none" stroke="' + T.s2 + '" stroke-width="1.8"/>';
-    rows.forEach(function (r, i) {
-      var cx = ml + band * i + band / 2, yl = mt + ph - ph * r.acumulado;
-      out += '<circle cx="' + cx + '" cy="' + yl + '" r="2.4" fill="' + T.s2 + '" stroke="' + T.bg + '" stroke-width="1"/>';
+    out += txt(ml + pw / 2, H - 2, '% dos clientes, do maior para o menor', ' text-anchor="middle" class="ax"');
+    out += '<line x1="' + X(0) + '" y1="' + Y(0) + '" x2="' + X(1) + '" y2="' + Y(1) + '" stroke="' + T.text3 + '" stroke-dasharray="3 3"/>';
+    var d = 'M' + X(0) + ',' + Y(0), step = Math.max(1, Math.floor(n / 300));
+    for (var i = 0; i < n; i += step) d += 'L' + X((i + 1) / n).toFixed(1) + ',' + Y(abc[i].acumulado).toFixed(1);
+    d += 'L' + X(1) + ',' + Y(1);
+    out += '<path d="' + d + 'L' + X(1) + ',' + Y(0) + 'Z" fill="' + T.s1 + '" opacity="0.12"/>';
+    out += '<path d="' + d + '" fill="none" stroke="' + T.s1 + '" stroke-width="2"/>';
+    // marcadores 80% e 95%
+    [[fa, abc[Math.max(0, lastA - 1)].acumulado, 'A'], [fb, abc[Math.max(0, lastB - 1)].acumulado, 'B']].forEach(function (m) {
+      if (!m[0]) return;
+      out += '<circle cx="' + X(m[0]) + '" cy="' + Y(m[1]) + '" r="3" fill="' + T.s2 + '" stroke="' + T.bg + '" stroke-width="1"/>';
+      out += txt(X(m[0]) + 5, Y(m[1]) + 11, PCT.format(m[0]) + ' dos clientes = ' + PCT.format(m[1]), ' class="ax"');
     });
     return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" xmlns="http://www.w3.org/2000/svg">' + out + '</svg>';
   }
@@ -355,8 +359,8 @@
           '<ul class="leg">' + R.abcResumo.map(function (c, i) {
             return '<li><i style="background:' + abcCols[i] + '"></i><span>Classe ' + c.classe + '</span><b>' + PCT.format(c.participacao) + '</b><em>' + c.clientes + ' cli.</em></li>';
           }).join('') + '</ul></div></div>' +
-        '<div class="panel"><h3 class="ph">Pareto — 15 maiores clientes</h3><div class="lg"><span><i style="background:' + T.s1 + '"></i>Participação</span><span><i style="background:' + T.s2 + '"></i>Acumulado</span></div>' +
-          pareto(T, R.abc, 440, 210) + '</div></div>' +
+        '<div class="panel"><h3 class="ph">Curva de concentração</h3><div class="lg"><span><i style="background:' + T.s1 + '"></i>Faturado acumulado</span><span><i style="background:' + T.text3 + '"></i>Distribuição igual (referência)</span></div>' +
+          concentracao(T, R.abc, 440, 200) + '</div></div>' +
         '<div class="panel"><h3 class="ph">Ranking de faturamento</h3>' + table([
           { t: '#', num: true, w: '6%', f: function (r) { return String(r.posicao); } },
           { t: 'Cliente', f: function (r) { return esc(r.cliente); } },
@@ -495,7 +499,7 @@
       '.g-v{fill:' + T.text + ';font-size:18px;font-weight:700}.g-l{fill:' + T.text2 + ';font-size:8.5px}' +
       '.dn-row{display:flex;align-items:center;gap:5mm}' +
       '.leg{list-style:none;margin:0;padding:0;flex:1;display:grid;gap:1.6mm;font-size:8.5pt}' +
-      '.leg li{display:grid;grid-template-columns:auto 1fr auto auto;gap:2mm;align-items:center}' +
+      '.leg li{display:grid;grid-template-columns:auto 1fr auto auto;gap:2mm;align-items:center}.leg span{white-space:nowrap}' +
       '.leg b{font-weight:600}.leg em{font-style:normal;color:' + T.text2 + ';min-width:10mm;text-align:right}' +
       '.tb{width:100%;border-collapse:collapse;font-size:8pt}' +
       '.tb th{text-align:left;font-weight:500;color:' + T.text2 + ';padding:1.6mm 1.8mm;border-bottom:1px solid ' + T.axis + '}' +
@@ -527,11 +531,11 @@
     var title = 'Dossie-financeiro_' + o.start + '_a_' + o.end;
     return '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
       '<title>' + esc(title) + '</title><link rel="stylesheet" href="' + location.origin + '/rsms/inter.css"><style>' + css + '</style></head><body>' +
-      '<div class="bar"><span>Dossiê pronto (' + N + ' páginas). Na janela de impressão, escolha <b>Salvar como PDF</b>, papel A4 e margens nenhuma, com gráficos de fundo ativados.</span><button onclick="window.print()">Salvar como PDF</button></div>' +
-      '<div class="wrap">' + body + '</div>' +
+      (o.server ? '' : '<div class="bar"><span>Dossiê pronto (' + N + ' páginas). Na janela de impressão, escolha <b>Salvar como PDF</b>, papel A4 e margens nenhuma, com gráficos de fundo ativados.</span><button onclick="window.print()">Salvar como PDF</button></div>') +
+      '<div class="wrap">' + body + '</div>' + (o.server ? '' :
       '<script>(function(){function fit(){var w=window.innerWidth,p=794;document.querySelector(".wrap").style.zoom=w<p+20?((w-12)/p):"";}fit();addEventListener("resize",fit);' +
       'addEventListener("beforeprint",function(){document.querySelector(".wrap").style.zoom="";});addEventListener("afterprint",fit);' +
-      'var go=function(){setTimeout(function(){try{window.print()}catch(e){}},350)};if(document.fonts&&document.fonts.ready)document.fonts.ready.then(go);else go();})();<\/script>' +
+      'var go=function(){setTimeout(function(){try{window.print()}catch(e){}},350)};if(document.fonts&&document.fonts.ready)document.fonts.ready.then(go);else go();})();<\/script>') +
       '</body></html>';
   }
 
@@ -662,20 +666,45 @@
     var title = (titulo.normalize ? titulo.normalize('NFD').replace(/[̀-ͯ]/g, '') : titulo).replace(/\s+/g, '-') + '_' + o.start + '_a_' + o.end;
     var doc = '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
       '<title>' + esc(title) + '</title><link rel="stylesheet" href="' + location.origin + '/rsms/inter.css"><style>' + css + '</style></head><body>' +
-      '<div class="bar"><span>Relatório pronto. Na janela de impressão, escolha <b>Salvar como PDF</b> e margens nenhuma.</span><button onclick="window.print()">Salvar como PDF</button></div>' +
+      (o.server ? '' : '<div class="bar"><span>Relatório pronto. Na janela de impressão, escolha <b>Salvar como PDF</b> e margens nenhuma.</span><button onclick="window.print()">Salvar como PDF</button></div>') +
       '<table class="doc"><thead><tr><td><div class="rh"><span>' + esc(titulo) + '</span><span>' + esc(periodo) + '</span></div></td></tr></thead>' +
       '<tfoot><tr><td><div class="rf"><span>Recebimentos e Inadimplência · Invoice Ninja</span><span>Gerado em ' + esc(o.geradoEm) + '</span></div></td></tr></tfoot>' +
       '<tbody><tr><td><h1>' + esc(titulo) + '</h1><p class="s-p">' + esc(params) + '</p>' + html + '</td></tr></tbody></table>' +
-      '<script>(function(){var go=function(){setTimeout(function(){try{window.print()}catch(e){}},300)};if(document.fonts&&document.fonts.ready)document.fonts.ready.then(go);else go();})();<\/script>' +
+      (o.server ? '' : '<script>(function(){var go=function(){setTimeout(function(){try{window.print()}catch(e){}},300)};if(document.fonts&&document.fonts.ready)document.fonts.ready.then(go);else go();})();<\/script>') +
       '</body></html>';
     return doc;
   }
 
+  function htmlFor(o) { return o.mode === 'simples' ? simple(o) : build(o); }
+
+  function fileName(o) {
+    var base = o.mode === 'simples' ? ('Relatorio-' + (o.report || 'resumo')) : 'Dossie-financeiro';
+    return base + '_' + o.start + '_a_' + o.end + (o.theme === 'dark' ? '_escuro' : '');
+  }
+
+  // Gera o PDF no servidor e baixa. Retorna uma Promise.
+  function download(o, token) {
+    var html = htmlFor(Object.assign({}, o, { server: true }));
+    return fetch('/recebimentos/pdf', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-API-TOKEN': token, 'X-Requested-With': 'XMLHttpRequest' },
+      body: JSON.stringify({ html: html, filename: fileName(o) })
+    }).then(function (r) {
+      if (!r.ok) return r.json().catch(function () { return {}; }).then(function (j) { throw new Error(j.error || ('Erro ' + r.status)); });
+      return r.blob();
+    }).then(function (blob) {
+      var url = URL.createObjectURL(blob), a = document.createElement('a');
+      a.href = url; a.download = fileName(o) + '.pdf';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+    });
+  }
+
+  // Alternativa: abre a versão para imprimir no navegador
   function open(o) {
-    var html = o.mode === 'simples' ? simple(o) : build(o);
+    var html = htmlFor(o);
     var w = window.open('', '_blank');
     if (!w) {
-      // pop-up bloqueado: abre como arquivo
       var blob = new Blob([html], { type: 'text/html' });
       location.href = URL.createObjectURL(blob);
       return;
@@ -685,5 +714,5 @@
     w.document.close();
   }
 
-  root.Dossie = { open: open, build: build, simple: simple };
+  root.Dossie = { open: open, download: download, build: build, simple: simple };
 })(this);

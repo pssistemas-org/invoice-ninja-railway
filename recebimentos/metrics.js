@@ -295,6 +295,13 @@
     ];
     var aVencer = 0;
     var vencidas = [];
+    // Títulos a receber: em aberto e ainda não vencidos (inclui sem vencimento)
+    var aReceber = [];
+    var receberFaixas = [
+      { faixa: 'Até 7 dias', valor: 0, qtd: 0 }, { faixa: '8–15 dias', valor: 0, qtd: 0 },
+      { faixa: '16–30 dias', valor: 0, qtd: 0 }, { faixa: '31–60 dias', valor: 0, qtd: 0 },
+      { faixa: 'Mais de 60 dias', valor: 0, qtd: 0 }, { faixa: 'Sem vencimento', valor: 0, qtd: 0 }
+    ];
     var clientesInad = {};
 
     invoices.forEach(function (i) {
@@ -318,9 +325,24 @@
         });
       } else {
         aVencer += i.balance;
+        var c2 = clientsById[i.client_id];
+        var due2 = dueStrict(i);
+        var em = due2 ? dayNum(due2) - todayN : null;   // dias até o vencimento (pode ser negativo dentro da tolerância)
+        var fx = em === null ? 5 : em <= 7 ? 0 : em <= 15 ? 1 : em <= 30 ? 2 : em <= 60 ? 3 : 4;
+        receberFaixas[fx].valor += i.balance; receberFaixas[fx].qtd++;
+        aReceber.push({
+          cliente: c2 ? (c2.display_name || c2.name) : '—', client_id: i.client_id,
+          numero: i.number, emissao: (i.date || '').slice(0, 10), vencimento: due2,
+          venceEm: em, valor: round2(i.amount), saldo: round2(i.balance), id: i.id
+        });
       }
     });
     vencidas.sort(function (a, b) { return b.dias - a.dias; });
+    aReceber.sort(function (a, b) {
+      if (a.venceEm === null) return b.venceEm === null ? 0 : 1;
+      if (b.venceEm === null) return -1;
+      return a.venceEm - b.venceEm || b.saldo - a.saldo;
+    });
 
     // Taxa do período: das faturas que venceram dentro do período (até hoje),
     // quanto ainda está em aberto.
@@ -495,6 +517,8 @@
       porForma: tipos,
       aging: aging.map(function (a) { return { faixa: a.faixa, valor: round2(a.valor), qtd: a.qtd }; }),
       vencidas: vencidas,
+      aReceber: aReceber,
+      receberFaixas: receberFaixas.map(function (f) { return { faixa: f.faixa, valor: round2(f.valor), qtd: f.qtd }; }),
       recebimentos: recebimentos,
       ranking: ranking,
       melhores: melhores,

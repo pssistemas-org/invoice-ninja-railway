@@ -240,6 +240,10 @@
     var t = new Date(), y = t.getFullYear(), m = t.getMonth();
     var endMonth = new Date(y, m + 1, 0);
     switch (p) {
+      case 'vence':
+        if (v === null || v === undefined) return '<span class="badge">sem vencimento</span>';
+        if (v <= 0) return '<span class="badge mid">' + (v === 0 ? 'hoje' : 'em tolerância') + '</span>';
+        return '<span class="badge' + (v <= 7 ? ' mid' : '') + '">em ' + v + (v === 1 ? ' dia' : ' dias') + '</span>';
       case 'mes': return [new Date(y, m, 1), endMonth];
       case 'mes-passado': return [new Date(y, m - 1, 1), new Date(y, m, 0)];
       case '3m': return [new Date(y, m - 2, 1), endMonth];
@@ -485,6 +489,7 @@
     renderVisuals();
     renderAbcResumo();
     renderBase();
+    renderReceber();
     renderTables();
   }
 
@@ -606,6 +611,25 @@
       }).join('') + '</ul>';
     var cw = Math.max(280, $('abc-curve').clientWidth || 460);
     $('abc-curve').innerHTML = C.concentracao(T, RESULT.abc, cw, Math.round(Math.min(260, Math.max(180, cw * 0.45))));
+  }
+
+  function tit(n) { return n + (n === 1 ? ' título' : ' títulos'); }
+  function renderReceber() {
+    var f = RESULT.receberFaixas, tot = f.reduce(function (s2, x) { return s2 + x.valor; }, 0);
+    var qtd = RESULT.aReceber.length;
+    var clientes = {}; RESULT.aReceber.forEach(function (r) { clientes[r.client_id] = true; });
+    $('receber-resumo').innerHTML = [
+      ['Total a receber', BRL.format(tot), tit(qtd) + ' · ' + Object.keys(clientes).length + ' clientes'],
+      ['Vence em até 7 dias', BRL.format(f[0].valor), tit(f[0].qtd)],
+      ['Vence em 8 a 30 dias', BRL.format(f[1].valor + f[2].valor), tit(f[1].qtd + f[2].qtd)],
+      ['Vence em mais de 30 dias', BRL.format(f[3].valor + f[4].valor), tit(f[3].qtd + f[4].qtd)],
+      ['Sem vencimento', BRL.format(f[5].valor), tit(f[5].qtd)]
+    ].map(function (t) {
+      return '<div class="mini"><div class="lbl">' + esc(t[0]) + '</div><div class="mv">' + esc(t[1]) + '</div><div class="sub">' + esc(t[2]) + '</div></div>';
+    }).join('');
+    hbars($('chart-receber'), f.map(function (x, i) {
+      return { label: x.faixa, value: x.valor, extra: x.qtd + (x.qtd === 1 ? ' título' : ' títulos'), color: i === 5 ? 'var(--text-2)' : 'var(--ord' + Math.min(4, i + 1) + ')' };
+    }));
   }
 
   function renderAbcResumo() {
@@ -836,6 +860,8 @@
         ['forma', 'Forma', 'text'], ['valor', 'Valor', 'money']]
     }
   };
+  TABLES.aReceber = { el: 'tbl-receber', sort: ['venceEm', 1], cols: [['cliente', 'Cliente', 'cliente'], ['numero', 'Fatura', 'fatura'],
+    ['emissao', 'Emissão', 'date'], ['vencimento', 'Vencimento', 'date'], ['venceEm', 'Vence em', 'vence'], ['valor', 'Valor', 'money'], ['saldo', 'Saldo a receber', 'money']] };
   TABLES.porMes = { el: 'tbl-mensal', sort: ['mes', 1], cols: [] };
   TABLES.abc = { el: 'tbl-abc', sort: ['faturado', -1], cols: [['posicao', '#', 'int'], ['cliente', 'Cliente', 'cliente'], ['classe', 'Classe', 'text'],
     ['faturado', 'Faturado', 'money'], ['participacao', 'Participação', 'pct'], ['acumulado', 'Acumulado', 'pct'], ['pontualidade', 'Pagas em dia', 'pct'], ['vencido', 'Vencido', 'money']] };
@@ -848,7 +874,7 @@
   TABLES.piores.cols = [['cliente', 'Cliente', 'cliente'], ['score', 'Nota', 'score'], ['vencido', 'Vencido', 'money'],
     ['maiorAtraso', 'Maior atraso', 'int'], ['pontualidade', 'Pagas em dia', 'pct']];
 
-  var NUMERIC = { money: 1, int: 1, dec: 1, pct: 1, score: 1, dias: 1 };
+  var NUMERIC = { money: 1, int: 1, dec: 1, pct: 1, score: 1, dias: 1, vence: 1 };
 
   function cell(type, v, row) {
     switch (type) {
@@ -857,6 +883,10 @@
       case 'dec': return NUM1.format(v || 0);
       case 'pct': return v === null || v === undefined ? '—' : PCT.format(v);
       case 'date': return fmtDate(v);
+      case 'vence':
+        if (v === null || v === undefined) return '<span class="badge">sem vencimento</span>';
+        if (v <= 0) return '<span class="badge mid">' + (v === 0 ? 'hoje' : 'em tolerância') + '</span>';
+        return '<span class="badge' + (v <= 7 ? ' mid' : '') + '">em ' + v + (v === 1 ? ' dia' : ' dias') + '</span>';
       case 'mes': return fmtMes(v) + (v > todayIso().slice(0, 7) ? ' (projeção)' : '');
       case 'dias':
         var cls = v > 60 ? 'bad' : v > 30 ? 'mid' : '';
@@ -879,8 +909,9 @@
       var f = cfg.sort[0], d = cfg.sort[1];
       rows.sort(function (a, b) {
         var x = a[f], y = b[f];
-        if (x === null || x === undefined) x = -Infinity;
-        if (y === null || y === undefined) y = -Infinity;
+        var nullv = f === 'venceEm' ? (d > 0 ? Infinity : -Infinity) : -Infinity;
+        if (x === null || x === undefined) x = nullv;
+        if (y === null || y === undefined) y = nullv;
         if (typeof x === 'string') return d * x.localeCompare(y, 'pt-BR');
         return d * (x - y);
       });
@@ -916,7 +947,8 @@
     porMes: [['mes', 'Mês'], ['recebido', 'Recebido', 'n'], ['previsto', 'Previsto', 'n']],
     porForma: [['forma', 'Forma de pagamento'], ['valor', 'Valor', 'n']],
     aging: [['faixa', 'Faixa de atraso'], ['qtd', 'Faturas'], ['valor', 'Valor', 'n']],
-    distAtraso: [['faixa', 'Atraso no pagamento'], ['qtd', 'Faturas', 'n'], ['valor', 'Valor', 'n']]
+    distAtraso: [['faixa', 'Atraso no pagamento'], ['qtd', 'Faturas', 'n'], ['valor', 'Valor', 'n']],
+    aReceber: [['cliente', 'Cliente'], ['numero', 'Fatura'], ['emissao', 'Emissão'], ['vencimento', 'Vencimento'], ['venceEm', 'Dias até o vencimento', 'n'], ['valor', 'Valor', 'n'], ['saldo', 'Saldo a receber', 'n']]
   };
 
   function csvVal(v, numeric) {
@@ -956,6 +988,22 @@
     });
   });
   paintRegime();
+
+  // Altura do cabeçalho fixo, para o salto parar logo abaixo dele
+  function hdr() { var h = document.querySelector('header.top'); if (h) document.documentElement.style.setProperty('--hdr', (h.offsetHeight + 10) + 'px'); }
+  hdr(); window.addEventListener('resize', hdr);
+
+  // Índice suspenso: ir para o bloco
+  $('nav-jump').addEventListener('change', function () {
+    var id = this.value; this.value = '';
+    if (!id) return;
+    if (id === 'top') { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    el.classList.add('flash'); setTimeout(function () { el.classList.remove('flash'); }, 1400);
+    var h = el.querySelector('h2'); if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); }
+  });
 
   // Compensação
   (function () {

@@ -174,6 +174,11 @@
   .progress { color: var(--text-2); font-size: 13px; }
   .hidden { display: none !important; }
   .top-actions { display: flex; align-items: center; gap: 10px; }
+  .nav-jump select { min-height: 30px; padding: 4px 8px; font-size: 13px; max-width: 200px; }
+  .card { scroll-margin-top: var(--hdr, 76px); }
+  .card h2:focus { outline: none; }
+  .card.flash { box-shadow: 0 0 0 2px var(--s1); transition: box-shadow .3s; }
+  .receber-viz { max-width: 640px; margin-bottom: 12px; }
   .seg-sm button { min-height: 30px; padding: 4px 10px; font-size: 12px; }
   dialog { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); padding: 0; width: min(440px, 92vw); }
   dialog::backdrop { background: rgba(0,0,0,.45); }
@@ -193,7 +198,13 @@
     header.top { flex-wrap: wrap; gap: 4px 12px; padding: 10px 14px; }
     header.top h1 { font-size: 15px; order: -1; width: 100%; }
     header.top .updated { margin-left: 0; font-size: 11px; }
-    .top-actions { width: 100%; justify-content: space-between; margin-top: 4px; }
+    .top-actions { width: 100%; justify-content: space-between; margin-top: 4px; flex-wrap: wrap; }
+    .nav-jump { flex: 1 1 100%; } .nav-jump select { max-width: none; width: 100%; }
+    .minis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .mini .mv { font-size: 15px; }
+    .top-actions .seg-sm { display: inline-flex; width: auto; }
+    .top-actions .seg-sm button { flex: none; display: inline-flex; flex-direction: row; padding: 4px 9px; }
+    .top-actions #btn-dossie { min-height: 30px; padding: 4px 12px; font-size: 13px; }
     main { padding: 14px 12px 40px; }
     .filters { gap: 10px; }
     .filters label { flex: 1 1 140px; }
@@ -220,6 +231,36 @@
   <h1>Recebimentos e Inadimplência</h1>
   <span class="updated" id="updated"></span>
   <div class="top-actions">
+    <label class="nav-jump"><span class="sr">Ir para o bloco</span>
+      <select id="nav-jump" aria-label="Ir para o bloco">
+        <option value="">Ir para…</option>
+        <optgroup label="Visão geral">
+          <option value="top">Filtros e indicadores</option>
+          <option value="b-resumo">Resumo executivo</option>
+          <option value="b-saude">Saúde da carteira</option>
+        </optgroup>
+        <optgroup label="Fluxo">
+          <option value="b-fluxo">Fluxo por mês</option>
+          <option value="b-formas">Formas de pagamento</option>
+          <option value="b-mensal">Tabela mensal</option>
+          <option value="b-recebimentos">Recebimentos do período</option>
+        </optgroup>
+        <optgroup label="Contas a receber">
+          <option value="b-receber">Títulos a receber</option>
+          <option value="b-vencidas">Faturas vencidas</option>
+          <option value="b-aging">Aging da inadimplência</option>
+          <option value="b-pontualidade">Pontualidade</option>
+          <option value="b-recorrentes">Atrasadores recorrentes</option>
+        </optgroup>
+        <optgroup label="Clientes">
+          <option value="b-abc">Curva ABC</option>
+          <option value="b-base">Base de clientes</option>
+          <option value="b-melhores">Melhores clientes</option>
+          <option value="b-piores">Piores clientes</option>
+          <option value="b-ranking">Ranking completo</option>
+        </optgroup>
+      </select>
+    </label>
     <div class="seg seg-sm" id="theme" role="group" aria-label="Tema da tela">
       <button type="button" data-theme-opt="auto" title="Seguir o sistema">Auto</button>
       <button type="button" data-theme-opt="light" title="Tema claro">Claro</button>
@@ -243,6 +284,7 @@
       <select name="dreport" id="dreport">
         <option value="resumo">Resumo de indicadores</option>
         <option value="mensal">Fluxo mensal e formas de pagamento</option>
+        <option value="receber">Títulos a receber</option>
         <option value="vencidas">Faturas vencidas em aberto</option>
         <option value="recebimentos">Recebimentos do período</option>
         <option value="ranking">Ranking de clientes</option>
@@ -257,6 +299,7 @@
     <fieldset id="fs-dossie">
       <legend>Conteúdo do dossiê</legend>
       <label class="opt"><input type="checkbox" name="dsec" value="clientes" checked> Rankings e curva ABC</label>
+      <label class="opt"><input type="checkbox" name="dsec" value="receber" checked> Lista de títulos a receber</label>
       <label class="opt"><input type="checkbox" name="dsec" value="vencidas" checked> Lista de faturas vencidas</label>
       <label class="opt"><input type="checkbox" name="dsec" value="recebimentos"> Lista completa de recebimentos</label>
     </fieldset>
@@ -274,7 +317,7 @@
   <p class="progress" id="progress">Carregando dados…</p>
 </div>
 
-<main id="app" class="hidden">
+<main id="app" class="hidden"><span id="top"></span>
   <section class="global" aria-label="Base da análise">
     <div class="global-row">
       <div class="global-lbl"><b>Regime</b><span>Em que mês o recebimento conta</span></div>
@@ -329,7 +372,7 @@
   <p class="prev-label" id="prev-label"></p>
 
   <section class="grid">
-    <div class="card span-12">
+    <div id="b-resumo" class="card span-12">
       <div class="card-head"><div>
         <h2>Resumo executivo</h2>
         <p class="desc">Leitura automática dos números do período, com comparação ao período anterior.</p>
@@ -337,7 +380,7 @@
       <ul class="insights" id="resumo"></ul>
     </div>
 
-    <div class="card span-12">
+    <div id="b-saude" class="card span-12">
       <div class="card-head"><div>
         <h2>Saúde da carteira</h2>
         <p class="desc">Faixas: verde = saudável, amarelo = atenção, vermelho = risco.</p>
@@ -345,7 +388,7 @@
       <div class="gauges" id="gauges"></div>
     </div>
 
-    <div class="card span-8">
+    <div id="b-fluxo" class="card span-8">
       <div class="card-head"><div>
         <h2 id="mes-title">Fluxo de caixa por mês</h2>
         <p class="desc" id="mes-desc"></p>
@@ -353,7 +396,7 @@
       <div class="legend" id="legend-mes"></div>
       <div id="chart-mes"></div>
     </div>
-    <div class="card span-4">
+    <div id="b-formas" class="card span-4">
       <div class="card-head"><div>
         <h2>Por forma de pagamento</h2>
         <p class="desc" id="forma-desc">Recebido no período.</p>
@@ -361,7 +404,7 @@
       <div id="chart-forma"></div>
     </div>
 
-    <div class="card span-12">
+    <div id="b-mensal" class="card span-12">
       <div class="card-head"><div>
         <h2 id="mensal-title">Tabela mensal</h2>
         <p class="desc">Os mesmos números do gráfico, mês a mês, com a quantidade de clientes faturados.</p>
@@ -369,21 +412,21 @@
       <div class="table-wrap short" id="tbl-mensal"></div>
     </div>
 
-    <div class="card span-4">
+    <div id="b-pontualidade" class="card span-4">
       <div class="card-head"><div>
         <h2>Pontualidade dos pagamentos</h2>
         <p class="desc" id="pont-desc"></p>
       </div><div class="actions"><button class="small" data-export="distAtraso">CSV</button></div></div>
       <div class="dn-row" id="pont-donut"></div>
     </div>
-    <div class="card span-4">
+    <div id="b-aging" class="card span-4">
       <div class="card-head"><div>
         <h2>Aging da inadimplência</h2>
         <p class="desc">Saldo vencido em aberto hoje, por dias de atraso.</p>
       </div><div class="actions"><button class="small" data-export="aging">CSV</button></div></div>
       <div id="chart-aging"></div>
     </div>
-    <div class="card span-4">
+    <div id="b-recorrentes" class="card span-4">
       <div class="card-head"><div>
         <h2>Atrasadores recorrentes</h2>
         <p class="desc">Clientes com 3 ou mais faturas pagas no período e menos da metade em dia.</p>
@@ -391,7 +434,17 @@
       <div class="table-wrap short" id="tbl-recorrentes"></div>
     </div>
 
-    <div class="card span-12">
+    <div id="b-receber" class="card span-12">
+      <div class="card-head"><div>
+        <h2>Títulos a receber</h2>
+        <p class="desc">Faturas em aberto que ainda não venceram, mais as sem data de vencimento. Situação de hoje, independente do período (os vencidos estão no bloco "Faturas vencidas em aberto").</p>
+      </div><div class="actions"><button class="small" data-export="aReceber">Exportar CSV</button></div></div>
+      <div class="minis" id="receber-resumo"></div>
+      <div class="receber-viz"><div id="chart-receber"></div></div>
+      <div class="table-wrap" id="tbl-receber"></div>
+    </div>
+
+    <div id="b-vencidas" class="card span-12">
       <div class="card-head"><div>
         <h2>Faturas vencidas em aberto</h2>
         <p class="desc">Situação de hoje, independente do período. Clique na fatura para abrir no Invoice Ninja.</p>
@@ -399,7 +452,7 @@
       <div class="table-wrap" id="tbl-vencidas"></div>
     </div>
 
-    <div class="card span-12">
+    <div id="b-abc" class="card span-12">
       <div class="card-head"><div>
         <h2>Concentração de receita (curva ABC)</h2>
         <p class="desc">Classe A = clientes que somam os primeiros 80% do faturado; B = os 15% seguintes; C = os 5% finais.</p>
@@ -412,7 +465,7 @@
       <div class="table-wrap" id="tbl-abc"></div>
     </div>
 
-    <div class="card span-12">
+    <div id="b-base" class="card span-12">
       <div class="card-head"><div>
         <h2>Base de clientes</h2>
         <p class="desc">Comparação de quem foi faturado no período com o período anterior.</p>
@@ -424,14 +477,14 @@
       </div>
     </div>
 
-    <div class="card span-6">
+    <div id="b-melhores" class="card span-6">
       <div class="card-head"><div>
         <h2>Melhores clientes</h2>
         <p class="desc">Maior nota: pagam em dia, sem saldo vencido e com maior receita.</p>
       </div><div class="actions"><button class="small" data-export="melhores">CSV</button></div></div>
       <div class="table-wrap" id="tbl-melhores"></div>
     </div>
-    <div class="card span-6">
+    <div id="b-piores" class="card span-6">
       <div class="card-head"><div>
         <h2>Piores clientes</h2>
         <p class="desc">Menor nota: saldo vencido, atrasos longos e baixa pontualidade.</p>
@@ -439,7 +492,7 @@
       <div class="table-wrap" id="tbl-piores"></div>
     </div>
 
-    <div class="card span-12">
+    <div id="b-ranking" class="card span-12">
       <div class="card-head"><div>
         <h2>Ranking completo de clientes</h2>
         <p class="desc">Clique no cabeçalho para ordenar.</p>
@@ -447,7 +500,7 @@
       <div class="table-wrap" id="tbl-ranking"></div>
     </div>
 
-    <div class="card span-12">
+    <div id="b-recebimentos" class="card span-12">
       <div class="card-head"><div>
         <h2 id="rec-title">Recebimentos do período</h2>
         <p class="desc">Todos os pagamentos considerados nos totais acima.</p>

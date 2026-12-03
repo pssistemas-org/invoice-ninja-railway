@@ -97,7 +97,7 @@
 
   function hbars(T, rows, W, opts) {
     opts = opts || {};
-    var rowH = opts.rowH || 22, h = 12, labelW = opts.labelW || 120, valW = 70;
+    var rowH = opts.rowH || 22, h = 12, labelW = opts.labelW || 120, valW = opts.valW || (rows.some(function (r) { return r.display != null; }) ? 120 : 70);
     var H = rows.length * rowH + 2, pw = W - labelW - valW - 6;
     var max = rows.reduce(function (m, r) { return Math.max(m, r.value); }, 0) || 1, out = '';
     out += '<line x1="' + labelW + '" x2="' + labelW + '" y1="0" y2="' + H + '" stroke="' + T.axis + '"/>';
@@ -429,6 +429,38 @@
           '<div class="panel">' + table(cols, part) + '</div>' });
       }
     }
+    // Títulos a receber
+    (function () {
+      var f = R.receberFaixas, tot = f.reduce(function (a, x) { return a + x.valor; }, 0);
+      var head = '<div class="minis">' +
+        '<div class="mini"><span>Total a receber</span><b>' + BRL.format(tot) + '</b><em>' + R.aReceber.length + ' títulos</em></div>' +
+        '<div class="mini"><span>Até 7 dias</span><b>' + BRL.format(f[0].valor) + '</b><em>' + f[0].qtd + ' títulos</em></div>' +
+        '<div class="mini"><span>8 a 30 dias</span><b>' + BRL.format(f[1].valor + f[2].valor) + '</b><em>' + (f[1].qtd + f[2].qtd) + ' títulos</em></div>' +
+        '<div class="mini"><span>Sem vencimento</span><b>' + BRL.format(f[5].valor) + '</b><em>' + f[5].qtd + ' títulos</em></div></div>' +
+        '<div class="panel"><h3 class="ph">Próximos vencimentos</h3>' +
+        hbars(T, f.map(function (x, i) { return { label: x.faixa, value: x.valor, color: i === 5 ? T.text3 : T.ord[Math.min(3, i)],
+          display: compact(x.valor) + '  ·  ' + x.qtd + ' títulos' }; }), 680, { labelW: 110, rowH: 20 }) + '</div>';
+      var cols = [
+        { t: 'Cliente', f: function (r) { return esc(nm(r.cliente, 34)); } },
+        { t: 'Fatura', f: function (r) { return esc(r.numero); } },
+        { t: 'Vencimento', f: function (r) { return r.vencimento ? fmtDate(r.vencimento) : '—'; } },
+        { t: 'Vence em', num: true, f: function (r) { return r.venceEm == null ? 'sem venc.' : r.venceEm <= 0 ? 'hoje' : r.venceEm + ' d'; } },
+        { t: 'Saldo', num: true, f: function (r) { return BRL.format(r.saldo); } }
+      ];
+      var lead = 'Faturas em aberto que ainda não venceram, mais as sem vencimento. Situação de hoje.';
+      if (o.sections.receber === false) {
+        pages.push({ title: 'Títulos a receber', html: '<h2 class="sec">Títulos a receber</h2><p class="lead">' + lead + '</p>' + head +
+          '<div class="panel"><h3 class="ph">Próximos 15 títulos</h3>' + table(cols, R.aReceber.slice(0, 15), { empty: 'Nenhum título a receber.' }) + '</div>' });
+        return;
+      }
+      pages.push({ title: 'Títulos a receber', html: '<h2 class="sec">Títulos a receber</h2><p class="lead">' + lead + '</p>' + head +
+        '<div class="panel">' + table(cols, R.aReceber.slice(0, 12), { empty: 'Nenhum título a receber.' }) + '</div>' });
+      var rest = R.aReceber.slice(12);
+      for (var i = 0; i < rest.length; i += 26) {
+        pages.push({ title: 'Títulos a receber', html: '<h2 class="sec sm">Títulos a receber (continuação)</h2><div class="panel">' + table(cols, rest.slice(i, i + 26)) + '</div>' });
+      }
+    })();
+
     if (o.sections.vencidas !== false) {
       chunked('Faturas vencidas em aberto', R.vencidas.length + ' faturas, ' + BRL.format(k.vencido) + ' no total, da mais antiga para a mais recente.', [
         { t: 'Cliente', f: function (r) { return esc(nm(r.cliente, 34)); } },
@@ -612,6 +644,23 @@
         { t: 'Valor', num: true, f: function (r) { return money(r.valor); } },
         { t: 'Part.', num: true, f: function (r) { return k.recebido ? PCT.format(r.valor / k.recebido) : '—'; } }
       ], R.porForma);
+    } else if (kind === 'receber') {
+      titulo = 'Títulos a receber';
+      var tr = R.receberFaixas.reduce(function (a, x) { return a + x.valor; }, 0);
+      html += '<p class="s-l">' + R.aReceber.length + ' títulos · ' + money(tr) + ' · situação de hoje</p>';
+      html += table([
+        { t: 'Faixa', f: function (r) { return esc(r.faixa); } },
+        { t: 'Títulos', num: true, f: function (r) { return String(r.qtd); } },
+        { t: 'Valor', num: true, f: function (r) { return money(r.valor); } }
+      ], R.receberFaixas);
+      html += '<h3 class="s-h">Títulos</h3>' + table([
+        { t: 'Cliente', f: function (r) { return esc(r.cliente); } },
+        { t: 'Fatura', f: function (r) { return esc(r.numero); } },
+        { t: 'Emissão', f: function (r) { return fmtDate(r.emissao); } },
+        { t: 'Vencimento', f: function (r) { return r.vencimento ? fmtDate(r.vencimento) : '—'; } },
+        { t: 'Vence em', num: true, f: function (r) { return r.venceEm == null ? 'sem venc.' : r.venceEm <= 0 ? 'hoje' : r.venceEm + ' dias'; } },
+        { t: 'Saldo', num: true, f: function (r) { return money(r.saldo); } }
+      ], R.aReceber, { empty: 'Nenhum título a receber.' });
     } else if (kind === 'vencidas') {
       titulo = 'Faturas vencidas em aberto';
       html += '<p class="s-l">' + R.vencidas.length + ' faturas · ' + money(k.vencido) + ' · ' + k.clientesInadimplentes + ' clientes · compensação: ' + esc(o.compLabel) + '</p>';

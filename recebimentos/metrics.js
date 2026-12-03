@@ -66,6 +66,13 @@
     return !holidays(y)[dn];
   }
 
+  /** Etiquetas da fatura (nomes). Sem etiqueta -> ["(sem etiqueta)"]. */
+  var SEM_ETIQUETA = '(sem etiqueta)';
+  function tagsOf(inv) {
+    var t = (inv.tags || []).map(function (x) { return typeof x === 'string' ? x : (x && x.name) || ''; }).filter(Boolean);
+    return t.length ? t : [SEM_ETIQUETA];
+  }
+
   function round2(n) { return Math.round(n * 100) / 100; }
 
   function isValidInvoice(inv) {
@@ -152,19 +159,29 @@
     var clientsById = {};
     (data.clients || []).forEach(function (c) { clientsById[c.id] = c; });
 
-    // Filtro global por prefixo do número da fatura (ex.: R-, F-)
+    // Filtros globais: prefixo do número da fatura (ex.: R-, F-) e etiqueta da fatura
     var prefixes = opts.prefixes && opts.prefixes.length ? opts.prefixes : null;
     var prefixSet = {};
     if (prefixes) prefixes.forEach(function (p) { prefixSet[p] = true; });
+    var tags = opts.tags && opts.tags.length ? opts.tags : null;
+    var tagSet = {};
+    if (tags) tags.forEach(function (t) { tagSet[t] = true; });
     function prefixOk(inv) { return !prefixes || prefixSet[prefixOf(inv.number)]; }
+    function tagOk(inv) {
+      if (!tags) return true;
+      var t = tagsOf(inv);
+      for (var i = 0; i < t.length; i++) if (tagSet[t[i]]) return true;
+      return false;
+    }
+    function invOk(inv) { return prefixOk(inv) && tagOk(inv); }
 
     var invoices = (data.invoices || []).filter(function (i) {
-      return isValidInvoice(i) && prefixOk(i) && (!clientId || i.client_id === clientId);
+      return isValidInvoice(i) && invOk(i) && (!clientId || i.client_id === clientId);
     });
     var allowedInv = null;
-    if (prefixes) {
+    if (prefixes || tags) {
       allowedInv = {};
-      (data.invoices || []).forEach(function (i) { if (prefixOk(i)) allowedInv[i.id] = true; });
+      (data.invoices || []).forEach(function (i) { if (invOk(i)) allowedInv[i.id] = true; });
     }
     var allPayments = (data.payments || []).filter(isValidPayment);
     var paidOn = paidDates(allPayments);
@@ -485,7 +502,7 @@
     };
   }
 
-  var api = { compute: compute, isBusinessDay: isBusinessDay, prefixOf: prefixOf, dayNum: dayNum, monthsBetween: monthsBetween, PAYMENT_TYPES: PAYMENT_TYPES };
+  var api = { compute: compute, tagsOf: tagsOf, SEM_ETIQUETA: SEM_ETIQUETA, isBusinessDay: isBusinessDay, prefixOf: prefixOf, dayNum: dayNum, monthsBetween: monthsBetween, PAYMENT_TYPES: PAYMENT_TYPES };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Metrics = api;
 })(this);

@@ -282,6 +282,7 @@
           '<div><span>Regime</span><b>' + (comp ? 'Competência (mês da fatura)' : 'Caixa (data do pagamento)') + '</b></div>' +
           '<div><span>Compensação</span><b>' + esc(o.compLabel.charAt(0).toUpperCase() + o.compLabel.slice(1)) + '</b></div>' +
           '<div><span>Prefixos</span><b>' + esc(o.prefixes) + '</b></div>' +
+          '<div><span>Etiquetas</span><b>' + esc(o.etiquetas || 'todas') + '</b></div>' +
           '<div><span>Clientes</span><b>' + esc(o.cliente) + '</b></div>' +
           '<div><span>Comparação</span><b>' + esc(fmtDate(P.range[0]) + ' a ' + fmtDate(P.range[1])) + '</b></div>' +
           '<div><span>Gerado em</span><b>' + esc(o.geradoEm) + '</b></div>' +
@@ -456,7 +457,7 @@
       '<p><b>Inadimplência do período.</b> Das faturas que venceram no período (caixa) ou foram emitidas no período (competência), já vencidas até hoje, a parte ainda em aberto. <b>Inadimplência da carteira.</b> Saldo vencido dividido pelo saldo total em aberto hoje.</p>' +
       '<p><b>Pontualidade e atraso médio.</b> Faturas quitadas do período; atraso é a diferença entre o último pagamento e o vencimento efetivo, ponderado pelo valor. <b>Prazo médio de recebimento.</b> Dias da emissão ao pagamento, ponderado pelo valor.</p>' +
       '<p><b>Curva ABC.</b> Clientes ordenados pelo faturado no período; A soma os primeiros 80%, B os 15% seguintes e C os 5% finais. <b>Nota do cliente (0–100).</b> 35% pontualidade, 25% ausência de saldo vencido, 25% receita no período (relativa ao maior cliente) e 15% dias de atraso.</p>' +
-      '<p><b>Comparação.</b> Período imediatamente anterior de mesmo tamanho; meses fechados comparam com os mesmos meses anteriores. <b>Prefixos.</b> Com filtro de prefixo, os recebimentos contam só a parte aplicada às faturas desses prefixos.</p>' +
+      '<p><b>Comparação.</b> Período imediatamente anterior de mesmo tamanho; meses fechados comparam com os mesmos meses anteriores. <b>Prefixos e etiquetas.</b> Com filtro, os recebimentos contam só a parte aplicada às faturas selecionadas.</p>' +
       '</div>' });
 
     // Monta HTML final
@@ -661,7 +662,7 @@
       ], R.abc);
     }
 
-    var params = 'Período ' + periodo + ' · ' + (comp ? 'competência' : 'caixa') + ' · prefixos: ' + o.prefixes + ' · ' + o.cliente;
+    var params = 'Período ' + periodo + ' · ' + (comp ? 'competência' : 'caixa') + ' · prefixos: ' + o.prefixes + ' · etiquetas: ' + (o.etiquetas || 'todas') + ' · ' + o.cliente;
     var css = '@page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0}html{background:' + T.bg + '}' +
       'body{font-family:Inter,"Helvetica Neue",Arial,"Liberation Sans",sans-serif;background:' + T.bg + ';color:' + T.text + ';font-size:9pt;font-feature-settings:"tnum" 1;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
       '.bar{position:sticky;top:0;z-index:9;display:flex;gap:12px;align-items:center;justify-content:center;padding:10px;background:#111827;color:#fff;font-size:13px}' +

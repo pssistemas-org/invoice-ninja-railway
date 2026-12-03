@@ -55,7 +55,8 @@
     }
     if (entity === 'invoices') {
       return { id: r.id, client_id: r.client_id, number: r.number, date: r.date, due_date: r.due_date,
-        amount: r.amount, balance: r.balance, status_id: r.status_id, is_deleted: r.is_deleted };
+        amount: r.amount, balance: r.balance, status_id: r.status_id, is_deleted: r.is_deleted,
+        tags: (r.tags || []).map(function (t) { return { name: t.name, color: t.color }; }) };
     }
     return { id: r.id, number: r.number, client_id: r.client_id, date: r.date, amount: r.amount,
       refunded: r.refunded, status_id: r.status_id, type_id: r.type_id, is_deleted: r.is_deleted,
@@ -92,9 +93,9 @@
   }
   function cacheKey() {
     var t = token() || '';
-    if (!window.crypto || !crypto.subtle) return Promise.resolve('k' + t.length + t.slice(-6));
+    if (!window.crypto || !crypto.subtle) return Promise.resolve('k2' + t.length + t.slice(-6));
     return crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)).then(function (b) {
-      return 'c-' + Array.from(new Uint8Array(b)).slice(0, 12).map(function (x) { return x.toString(16).padStart(2, '0'); }).join('');
+      return 'c2-' + Array.from(new Uint8Array(b)).slice(0, 12).map(function (x) { return x.toString(16).padStart(2, '0'); }).join('');
     });
   }
 
@@ -184,6 +185,7 @@
   function showData() {
     fillClients();
     fillPrefixes();
+    fillTags();
     $('state').classList.add('hidden');
     $('app').classList.remove('hidden');
     render();
@@ -211,7 +213,7 @@
         showData();
         setUpdated('Sincronizando…');
         return deltaSync(DATA).then(function (n) {
-          if (n) { fillClients(); fillPrefixes(); render(); }
+          if (n) { fillClients(); fillPrefixes(); fillTags(); render(); }
           return cachePut(key, DATA);
         });
       }
@@ -340,6 +342,58 @@
       : [['mes', 'Mês'], ['recebido', 'Recebido', 'n'], ['previsto', 'Previsto', 'n'], ['aReceber', 'A receber', 'n'], ['clientes', 'Clientes', 'n']];
   }
 
+  // ---------- Base da análise: etiquetas da fatura (salvo no navegador) ----------
+  var TAG_KEY = 'recebimentos.etiquetas';
+  var allTags = [], tagColors = {};
+  function savedTags() {
+    try { var v = JSON.parse(localStorage.getItem(TAG_KEY)); return Array.isArray(v) ? v : null; } catch (e) { return null; }
+  }
+  function selectedTags() {
+    var s2 = savedTags();
+    if (!s2) return allTags.slice();
+    var sel = allTags.filter(function (t) { return s2.indexOf(t) >= 0; });
+    return sel.length ? sel : allTags.slice();
+  }
+  function fillTags() {
+    var cnt = {};
+    DATA.invoices.forEach(function (i) {
+      if (i.is_deleted || i.status_id === '1') return;
+      (i.tags || []).forEach(function (t) { if (t.color) tagColors[t.name] = t.color; });
+      Metrics.tagsOf(i).forEach(function (t) { cnt[t] = (cnt[t] || 0) + 1; });
+    });
+    allTags = Object.keys(cnt).sort(function (a, b) {
+      if (a === Metrics.SEM_ETIQUETA) return 1; if (b === Metrics.SEM_ETIQUETA) return -1;
+      return cnt[b] - cnt[a];
+    });
+    var row = $('row-etiquetas');
+    row.hidden = !(allTags.length > 1 || (allTags.length === 1 && allTags[0] !== Metrics.SEM_ETIQUETA));
+    var sel = selectedTags();
+    var box = $('etiquetas'); box.innerHTML = '';
+    allTags.forEach(function (t) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'chip';
+      b.setAttribute('aria-pressed', sel.indexOf(t) >= 0 ? 'true' : 'false');
+      b.innerHTML = '<span class="ck" aria-hidden="true">✓</span><span class="dot" aria-hidden="true"></span><span></span><span class="cnt"></span>';
+      b.children[1].style.background = tagColors[t] || 'transparent';
+      if (!tagColors[t]) b.children[1].style.border = '1px dashed var(--text-2)';
+      b.children[2].textContent = t;
+      b.children[3].textContent = cnt[t].toLocaleString('pt-BR');
+      b.addEventListener('click', function () {
+        var cur = selectedTags();
+        var i = cur.indexOf(t);
+        if (i >= 0) { if (cur.length === 1) return; cur.splice(i, 1); } else cur.push(t);
+        try { localStorage.setItem(TAG_KEY, JSON.stringify(cur)); } catch (e) {}
+        fillTags();
+        render();
+      });
+      box.appendChild(b);
+    });
+  }
+  function tagsLabel() {
+    var sel = selectedTags();
+    return sel.length === allTags.length ? 'todas' : sel.join(', ');
+  }
+
   // ---------- Formatação ----------
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -399,7 +453,8 @@
     var regime = getRegime();
     var comp = getComp();
     var base = { today: todayIso(), clientId: $('cliente').value,
-      prefixes: sel.length === allPrefixes.length ? null : sel, regime: regime, tolerancia: comp.tol, diasUteis: comp.uteis };
+      prefixes: sel.length === allPrefixes.length ? null : sel, regime: regime, tolerancia: comp.tol, diasUteis: comp.uteis,
+      tags: (function () { var t = selectedTags(); return t.length === allTags.length ? null : t; })() };
     RESULT = Metrics.compute(DATA, Object.assign({ start: start, end: end }, base));
     var pr = prevRange(start, end);
     PREV = Metrics.compute(DATA, Object.assign({ start: pr[0], end: pr[1] }, base));
@@ -956,6 +1011,7 @@
         start: $('start').value, end: $('end').value, regime: getRegime(), comp: getComp(), compLabel: compLabel(getComp()),
         prefixes: sel.length === allPrefixes.length ? 'todos' : sel.map(function (p) { return p + '-'; }).join(' '),
         cliente: cliSel.value ? cliSel.options[cliSel.selectedIndex].text : 'todos os clientes',
+        etiquetas: tagsLabel(),
         insights: Array.prototype.map.call(document.querySelectorAll('#resumo .ins'), function (li) {
           return { level: li.className.replace('ins ', ''), html: li.lastElementChild.innerHTML };
         }),

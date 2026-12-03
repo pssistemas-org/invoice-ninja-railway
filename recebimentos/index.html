@@ -79,6 +79,7 @@
   .chip[aria-pressed="true"] { border-color: var(--accent); }
   .chip[aria-pressed="true"] .ck { background: var(--accent); border-color: var(--accent); color: var(--surface); }
   .chip .cnt { color: var(--text-2); font-size: 12px; }
+  .chip .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
   button.link { border: none; background: none; color: var(--text-2); text-decoration: underline; padding: 7px 4px; }
   button.link:hover { color: var(--text); background: none; }
   .gauges { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
@@ -286,6 +287,10 @@
       <div class="global-lbl"><b>Prefixos</b><span>Considerar faturas com o prefixo</span></div>
       <div class="chips" id="prefixos" role="group" aria-label="Prefixos de fatura"></div>
     </div>
+    <div class="global-row" id="row-etiquetas">
+      <div class="global-lbl"><b>Etiquetas</b><span>Considerar faturas com a etiqueta</span></div>
+      <div class="chips" id="etiquetas" role="group" aria-label="Etiquetas de fatura"></div>
+    </div>
     <div class="global-row">
       <div class="global-lbl"><b>Compensação</b><span>Quando um pagamento conta como em dia</span></div>
       <div class="comp">
@@ -455,6 +460,7 @@
     <b>Como os números são calculados.</b>
     Com a base da análise limitada a alguns prefixos, os recebimentos contam só a parte de cada pagamento aplicada a faturas desses prefixos.
     Faturas em rascunho, canceladas, revertidas ou excluídas ficam de fora. Faturas sem data de vencimento nunca contam como vencidas (mesma regra do Invoice Ninja).
+    <b>Etiquetas</b>: filtram as faturas pelas etiquetas do Invoice Ninja; "(sem etiqueta)" reúne as faturas sem nenhuma. Com o filtro, os recebimentos contam só a parte aplicada às faturas dessas etiquetas.
     <b>Compensação</b>: o vencimento efetivo é o vencimento da fatura, levado ao próximo dia útil quando cai em fim de semana ou feriado nacional (se marcado), mais a tolerância escolhida; vale para atraso, pontualidade, vencido e aging. Com tolerância 0 e sem dias úteis, os números batem com o Invoice Ninja.
     <b>Prazo médio de recebimento</b>: dias da emissão da fatura ao pagamento, ponderado pelo valor.
     <b>Comparação</b>: com o período imediatamente anterior de mesmo tamanho (meses fechados comparam com os mesmos meses anteriores).
